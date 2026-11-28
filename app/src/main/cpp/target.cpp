@@ -421,9 +421,36 @@ typedef android_namespace_t* (*create_namespace_t)(const char* name,
                                                    const android_dlextinfo* extinfo);
 
 static create_namespace_t resolve_create_namespace() {
-  static create_namespace_t fn = reinterpret_cast<create_namespace_t>(
-      dlsym(RTLD_DEFAULT, "android_create_namespace"));
-  return fn;
+  static create_namespace_t fn = nullptr;
+  static bool resolved = false;
+  if (resolved) return fn;
+  resolved = true;
+
+  // 先按全局符号找
+  fn = reinterpret_cast<create_namespace_t>(dlsym(RTLD_DEFAULT, "android_create_namespace"));
+  if (fn != nullptr) return fn;
+
+  // 它实际在 libdl_android / libnativeloader 里，而且不是全局可见的。
+  // xdl 只查已加载的库，正好避开 clns-11 只放行 /data 的限制。
+  static const char* kHolders[] = {
+      "libdl_android.so", "/system/lib64/libdl_android.so",
+      "libnativeloader.so", "/apex/com.android.art/lib64/libnativeloader.so",
+  };
+  for (const char* name : kHolders) {
+    void* h = xdl_open(name, 0);
+    if (h == nullptr) h = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+    if (h == nullptr) continue;
+    fn = reinterpret_cast<create_namespace_t>(xdl_sym(h, "android_create_namespace", nullptr));
+    if (fn == nullptr) {
+      fn = reinterpret_cast<create_namespace_t>(dlsym(h, "android_create_namespace"));
+    }
+    if (fn != nullptr) {
+      LOGI("android_create_namespace found in %s", name);
+      return fn;
+    }
+  }
+  LOGE("android_create_namespace not found in any holder library");
+  return nullptr;
 }
 
 static void* load_aac_library(const char* path) {
