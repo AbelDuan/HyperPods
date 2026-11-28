@@ -499,8 +499,10 @@ static void* load_aac_library(const char* path) {
   // 否则 libc/liblog/libm 这些依赖在新 namespace 里找不到
   // 注意不要把 /apex/com.android.runtime 放进来：那会把 libc 再加载一份，
   // 触发 "TLS symbol ... using IE access model"。系统库靠 parent namespace 继承。
+  // /system/lib64 要带上（liblog、libm 这些在那儿），但不能带
+  // /apex/com.android.runtime —— 那会把 libc 再装一份，触发 TLS 冲突。
   char lib_paths[1024];
-  snprintf(lib_paths, sizeof(lib_paths), "%s", dir);
+  snprintf(lib_paths, sizeof(lib_paths), "%s:/system/lib64", dir);
 
   create_namespace_t create_ns = resolve_create_namespace();
   if (create_ns == nullptr) {
@@ -508,10 +510,19 @@ static void* load_aac_library(const char* path) {
     return nullptr;
   }
   get_exported_namespace_t get_ns = resolve_exported_namespace();
-  android_namespace_t* parent = get_ns != nullptr ? get_ns("default") : nullptr;
+  android_namespace_t* parent = nullptr;
+  if (get_ns != nullptr) {
+    // default 不一定被导出，几个常见名字都试一下
+    for (const char* n : {"default", "system", "classloader-namespace"}) {
+      parent = get_ns(n);
+      if (parent != nullptr) {
+        LOGI("inheriting from namespace %s", n);
+        break;
+      }
+    }
+  }
   if (parent == nullptr) {
-    LOGE("no default namespace to inherit from; system libraries will not resolve");
-    return nullptr;
+    LOGW("no exported namespace to inherit; relying on lib_paths alone");
   }
   android_namespace_t* ns = create_ns(
       "aaceld_aac",                                  // name
