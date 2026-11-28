@@ -451,23 +451,16 @@ bool target_resolve() {
     return false;
   }
 
-  // AAC 编码器不用 ROM 里的 libFraunhoferAAC.so：它被拆成独立库且按需加载，
-  // 而 AAC-ELD 一上来就要用，等不到。编码器已经编进这个 so，见 target_fill_aac。
-  void* aac_handle = nullptr;
-  constexpr bool aac_external = false;
 
   int missing = 0, found = 0, aac_missing = 0;
   for (const Name& n : kNames) {
     void* p = lookup(handle, n.symbol);
     const bool is_aac = strncmp(n.symbol, "aac", 3) == 0;
-    if (p == nullptr && is_aac && aac_handle != nullptr) {
-      p = lookup(aac_handle, n.symbol);
-    }
     if (p != nullptr) found++;
     if (p == nullptr) {
       if (n.required) {
-        // FDK-AAC 在部分 ROM 上是按需 dlopen 的：AAC 编码器没初始化之前
-        // 那个库根本不在进程里。这种情况不能判成"不适配"，要留机会重试。
+        // 编码器符号本来就不在主库（这块 ROM 拆成了独立库），由自带的实现补，
+        // 不算失配，也不影响其它符号的判定。
         if (is_aac) {
           aac_missing++;
         } else {
@@ -477,10 +470,7 @@ bool target_resolve() {
       }
       continue;
     }
-    // AAC 符号可能来自另一个库，偏移基准不同，统一存绝对地址
-    kOffsets.*(n.field) = aac_external && is_aac
-        ? reinterpret_cast<uintptr_t>(p)
-        : reinterpret_cast<uintptr_t>(p) - lib.base;
+    kOffsets.*(n.field) = reinterpret_cast<uintptr_t>(p) - lib.base;
   }
   for (const char* symbol : kShapeChecks) {
     if (lookup(handle, symbol) == nullptr) {
@@ -514,19 +504,13 @@ bool target_resolve() {
   }
 
   g_stack.base = lib.base;
-  // AAC 符号在独立库里时是绝对地址，不能再加主库 base；
-  // 还没解析到的（v == 0）必须给 nullptr，否则会算成主库基址这种野指针。
-  auto aac_addr = [aac_external](uintptr_t v) -> void* {
-    if (v == 0) return nullptr;
-    return aac_external ? reinterpret_cast<void*>(v)
-                        : reinterpret_cast<void*>(g_stack.base + v);
-  };
-  g_stack.aacEncOpen  = reinterpret_cast<aacEncOpen_t>(aac_addr(kOffsets.aacEncOpen));
-  g_stack.aacEncClose = reinterpret_cast<aacEncClose_t>(aac_addr(kOffsets.aacEncClose));
-  g_stack.aacEncEncode = reinterpret_cast<aacEncEncode_t>(aac_addr(kOffsets.aacEncEncode));
-  g_stack.aacEncoder_SetParam =
-      reinterpret_cast<aacEncoder_SetParam_t>(aac_addr(kOffsets.aacEncoder_SetParam));
-  g_stack.aacEncInfo = reinterpret_cast<aacEncInfo_t>(aac_addr(kOffsets.aacEncInfo));
+  // 主库里本来就没有编码器符号（这块 ROM 把它拆出去了），这几个指针先留空，
+  // 下面紧接着由 target_fill_aac 指向编进来的 FDK-AAC。
+  g_stack.aacEncOpen = nullptr;
+  g_stack.aacEncClose = nullptr;
+  g_stack.aacEncEncode = nullptr;
+  g_stack.aacEncoder_SetParam = nullptr;
+  g_stack.aacEncInfo = nullptr;
   g_stack.osi_malloc = reinterpret_cast<void* (*)(size_t)>(target_addr(kOffsets.osi_malloc));
   g_stack.osi_free = reinterpret_cast<void (*)(void*)>(target_addr(kOffsets.osi_free));
   g_stack.osi_property_get_bool =
