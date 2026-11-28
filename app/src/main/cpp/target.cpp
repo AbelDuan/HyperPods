@@ -453,6 +453,35 @@ static create_namespace_t resolve_create_namespace() {
   return nullptr;
 }
 
+typedef android_namespace_t* (*get_exported_namespace_t)(const char* name);
+
+// 拿到 default namespace 当 parent 用：新 namespace 挂在它下面，
+// 已经加载过的 libc 之类直接继承，不会在同一个进程里再装一份。
+static get_exported_namespace_t resolve_exported_namespace() {
+  static get_exported_namespace_t fn = nullptr;
+  static bool resolved = false;
+  if (resolved) return fn;
+  resolved = true;
+  fn = reinterpret_cast<get_exported_namespace_t>(
+      dlsym(RTLD_DEFAULT, "android_get_exported_namespace"));
+  if (fn != nullptr) return fn;
+  static const char* kHolders[] = {
+      "libdl_android.so", "/system/lib64/libdl_android.so",
+      "libnativeloader.so", "/apex/com.android.art/lib64/libnativeloader.so",
+  };
+  for (const char* name : kHolders) {
+    void* h = xdl_open(name, 0);
+    if (h == nullptr) h = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+    if (h == nullptr) continue;
+    fn = reinterpret_cast<get_exported_namespace_t>(
+        xdl_sym(h, "android_get_exported_namespace", nullptr));
+    if (fn == nullptr) fn = reinterpret_cast<get_exported_namespace_t>(
+        dlsym(h, "android_get_exported_namespace"));
+    if (fn != nullptr) return fn;
+  }
+  return nullptr;
+}
+
 static void* load_aac_library(const char* path) {
   // 先按最普通的方式试一次，能成就是最省事的
   void* handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
@@ -468,24 +497,29 @@ static void* load_aac_library(const char* path) {
   // 否则 libc/liblog 这些依赖解析不了
   // ld_library_path 和 default_library_path 都要带系统库目录，
   // 否则 libc/liblog/libm 这些依赖在新 namespace 里找不到
+  // 注意不要把 /apex/com.android.runtime 放进来：那会把 libc 再加载一份，
+  // 触发 "TLS symbol ... using IE access model"。系统库靠 parent namespace 继承。
   char lib_paths[1024];
-  snprintf(lib_paths, sizeof(lib_paths),
-           "%s:/apex/com.android.art/lib64:/apex/com.android.runtime/lib64:/system/lib64", dir);
+  snprintf(lib_paths, sizeof(lib_paths), "%s", dir);
 
   create_namespace_t create_ns = resolve_create_namespace();
   if (create_ns == nullptr) {
     LOGE("android_create_namespace not available on this build");
     return nullptr;
   }
-  // parent 传 nullptr：android_get_exported_namespace 在公开头文件里同样没有，
-  // 系统库路径已经在 lib_paths 里显式给了，不依赖继承
+  get_exported_namespace_t get_ns = resolve_exported_namespace();
+  android_namespace_t* parent = get_ns != nullptr ? get_ns("default") : nullptr;
+  if (parent == nullptr) {
+    LOGE("no default namespace to inherit from; system libraries will not resolve");
+    return nullptr;
+  }
   android_namespace_t* ns = create_ns(
       "aaceld_aac",                                  // name
       lib_paths,                                     // ld_library_path
       lib_paths,                                     // default_library_path
       0 /* ANDROID_NAMESPACE_TYPE_REGULAR，公开头文件里没有这个宏 */,
       nullptr,                                       // permitted_when_isolated_path
-      nullptr,                                       // parent
+      parent,                                        // parent
       nullptr);                                      // extinfo
   if (ns == nullptr) {
     LOGE("android_create_namespace failed for %s", dir);
