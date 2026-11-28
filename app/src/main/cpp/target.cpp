@@ -450,15 +450,15 @@ static void* load_aac_library(const char* path) {
     LOGE("android_create_namespace not available on this build");
     return nullptr;
   }
-  // 有 default namespace 就挂在它下面，这样系统库能继承过来
-  android_namespace_t* parent = android_get_exported_namespace("default");
+  // parent 传 nullptr：android_get_exported_namespace 在公开头文件里同样没有，
+  // 系统库路径已经在 lib_paths 里显式给了，不依赖继承
   android_namespace_t* ns = create_ns(
       "aaceld_aac",                                  // name
       lib_paths,                                     // ld_library_path
       lib_paths,                                     // default_library_path
       0 /* ANDROID_NAMESPACE_TYPE_REGULAR，公开头文件里没有这个宏 */,
       nullptr,                                       // permitted_when_isolated_path
-      parent,                                        // parent
+      nullptr,                                       // parent
       nullptr);                                      // extinfo
   if (ns == nullptr) {
     LOGE("android_create_namespace failed for %s", dir);
