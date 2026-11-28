@@ -4,8 +4,19 @@
 
 // 编进来的 FDK-AAC：ROM 把 libFraunhoferAAC.so 拆出去且只在普通 AAC
 // 软件编码时才加载，AAC-ELD 一上来就用拿不到，所以自带一份。
+//
+// 这里只前向声明这五个导出符号，不 include 真正的 aacenc_lib.h：
+// 那份头文件会和 fdk_aac_abi.h 里的枚举/结构体重复定义（TT_MP4_RAW、
+// AACENC_OK、AACENC_BufDesc 等），而那些类型本模块并不需要。
+// 签名必须和 fdk_aac_abi.h 里的 typedef 严格一致。
 extern "C" {
-#include "aacenc_lib.h"
+INT aacEncOpen(HANDLE_AACENCODER* phAacEncoder, UINT encModules, UINT maxChannels);
+INT aacEncClose(HANDLE_AACENCODER* phAacEncoder);
+INT aacEncEncode(HANDLE_AACENCODER hAacEncoder, const AACENC_BufDesc* inBufDesc,
+                 const AACENC_BufDesc* outBufDesc, const AACENC_InArgs* inargs,
+                 AACENC_OutArgs* outargs);
+INT aacEncoder_SetParam(HANDLE_AACENCODER hAacEncoder, INT param, UINT value);
+INT aacEncInfo(HANDLE_AACENCODER hAacEncoder, void* info);
 }
 #include "apple_eld.h"
 #include "log.h"

@@ -73,10 +73,7 @@ add_library(aaceld SHARED
     eld_encoder.cpp
 )
 
-target_include_directories(aaceld PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}
-    ${FDK_DIR}/cpp/libAACenc/include
-    ${FDK_DIR}/cpp/libSYS/include)
+target_include_directories(aaceld PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(aaceld PRIVATE shadowhook_static fdk-aac log dl)
 
 target_compile_options(aaceld PRIVATE
