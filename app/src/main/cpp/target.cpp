@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Copyright (C) the developer
 #include "target.h"
+
+// 编进来的 FDK-AAC：ROM 把 libFraunhoferAAC.so 拆出去且只在普通 AAC
+// 软件编码时才加载，AAC-ELD 一上来就用拿不到，所以自带一份。
+extern "C" {
+#include "aacenc_lib.h"
+}
 #include "apple_eld.h"
 #include "log.h"
 
-#include <android/dlext.h>
 #include <dlfcn.h>
 #include <xdl.h>
 #include <elf.h>
@@ -404,167 +409,6 @@ bool try_ota_at(size_t at, size_t* size) {
 
 }  // namespace
 
-// LSPosed 给模块建的 linker namespace（clns-11）只放行 /data 和 /mnt/expand，
-// 直接 dlopen /apex 会被 linker 拒绝；xdl 的强制加载在 Android 17 上也走不通
-// （内部 linker 符号找不到）。
-//
-// 这里换一条路：自己建一个能看见 /apex 的 namespace，再用 android_dlopen_ext
-// 指定它。蓝牙栈本来就在同类 namespace 里 dlopen 这个库，所以库的依赖都能解析。
-// android_create_namespace 是 libdl 的私有接口：头文件里没有原型，
-// 也不是可链接的导出符号，只能在运行时 dlsym 拿。
-typedef android_namespace_t* (*create_namespace_t)(const char* name,
-                                                   const char* ld_library_path,
-                                                   const char* default_library_path,
-                                                   uint64_t type,
-                                                   const char* permitted_when_isolated_path,
-                                                   android_namespace_t* parent,
-                                                   const android_dlextinfo* extinfo);
-
-static create_namespace_t resolve_create_namespace() {
-  static create_namespace_t fn = nullptr;
-  static bool resolved = false;
-  if (resolved) return fn;
-  resolved = true;
-
-  // 先按全局符号找
-  fn = reinterpret_cast<create_namespace_t>(dlsym(RTLD_DEFAULT, "android_create_namespace"));
-  if (fn != nullptr) return fn;
-
-  // 它实际在 libdl_android / libnativeloader 里，而且不是全局可见的。
-  // xdl 只查已加载的库，正好避开 clns-11 只放行 /data 的限制。
-  static const char* kHolders[] = {
-      "libdl_android.so", "/system/lib64/libdl_android.so",
-      "libnativeloader.so", "/apex/com.android.art/lib64/libnativeloader.so",
-  };
-  for (const char* name : kHolders) {
-    void* h = xdl_open(name, 0);
-    if (h == nullptr) h = dlopen(name, RTLD_NOW | RTLD_LOCAL);
-    if (h == nullptr) continue;
-    fn = reinterpret_cast<create_namespace_t>(xdl_sym(h, "android_create_namespace", nullptr));
-    if (fn == nullptr) {
-      fn = reinterpret_cast<create_namespace_t>(dlsym(h, "android_create_namespace"));
-    }
-    if (fn != nullptr) {
-      LOGI("android_create_namespace found in %s", name);
-      return fn;
-    }
-  }
-  LOGE("android_create_namespace not found in any holder library");
-  return nullptr;
-}
-
-typedef android_namespace_t* (*get_exported_namespace_t)(const char* name);
-
-// 拿到 default namespace 当 parent 用：新 namespace 挂在它下面，
-// 已经加载过的 libc 之类直接继承，不会在同一个进程里再装一份。
-static get_exported_namespace_t resolve_exported_namespace() {
-  static get_exported_namespace_t fn = nullptr;
-  static bool resolved = false;
-  if (resolved) return fn;
-  resolved = true;
-  fn = reinterpret_cast<get_exported_namespace_t>(
-      dlsym(RTLD_DEFAULT, "android_get_exported_namespace"));
-  if (fn != nullptr) return fn;
-  static const char* kHolders[] = {
-      "libdl_android.so", "/system/lib64/libdl_android.so",
-      "libnativeloader.so", "/apex/com.android.art/lib64/libnativeloader.so",
-  };
-  for (const char* name : kHolders) {
-    void* h = xdl_open(name, 0);
-    if (h == nullptr) h = dlopen(name, RTLD_NOW | RTLD_LOCAL);
-    if (h == nullptr) continue;
-    fn = reinterpret_cast<get_exported_namespace_t>(
-        xdl_sym(h, "android_get_exported_namespace", nullptr));
-    if (fn == nullptr) fn = reinterpret_cast<get_exported_namespace_t>(
-        dlsym(h, "android_get_exported_namespace"));
-    if (fn != nullptr) return fn;
-  }
-  return nullptr;
-}
-
-static void* load_aac_library(const char* path) {
-  // 先按最普通的方式试一次，能成就是最省事的
-  void* handle = dlopen(path, RTLD_NOW | RTLD_LOCAL);
-  if (handle != nullptr) return handle;
-
-  char dir[512];
-  snprintf(dir, sizeof(dir), "%s", path);
-  char* slash = strrchr(dir, '/');
-  if (slash == nullptr) return nullptr;
-  *slash = '\0';
-
-  // default_library_path 要把库自己的目录和系统库目录都带上，
-  // 否则 libc/liblog 这些依赖解析不了
-  // ld_library_path 和 default_library_path 都要带系统库目录，
-  // 否则 libc/liblog/libm 这些依赖在新 namespace 里找不到
-  // 注意不要把 /apex/com.android.runtime 放进来：那会把 libc 再加载一份，
-  // 触发 "TLS symbol ... using IE access model"。系统库靠 parent namespace 继承。
-  // /system/lib64 要带上（liblog、libm 这些在那儿），但不能带
-  // /apex/com.android.runtime —— 那会把 libc 再装一份，触发 TLS 冲突。
-  char lib_paths[1024];
-  snprintf(lib_paths, sizeof(lib_paths), "%s:/system/lib64", dir);
-
-  create_namespace_t create_ns = resolve_create_namespace();
-  if (create_ns == nullptr) {
-    LOGE("android_create_namespace not available on this build");
-    return nullptr;
-  }
-  get_exported_namespace_t get_ns = resolve_exported_namespace();
-  android_namespace_t* parent = nullptr;
-  if (get_ns != nullptr) {
-    // default 不一定被导出，几个常见名字都试一下
-    static const char* kParentNames[] = {"default", "system", "classloader-namespace"};
-    for (const char* n : kParentNames) {
-      parent = get_ns(n);
-      if (parent != nullptr) {
-        LOGI("inheriting from namespace %s", n);
-        break;
-      }
-    }
-  }
-  if (parent == nullptr) {
-    LOGW("no exported namespace to inherit; relying on lib_paths alone");
-  }
-  android_namespace_t* ns = create_ns(
-      "aaceld_aac",                                  // name
-      lib_paths,                                     // ld_library_path
-      lib_paths,                                     // default_library_path
-      0 /* ANDROID_NAMESPACE_TYPE_REGULAR，公开头文件里没有这个宏 */,
-      nullptr,                                       // permitted_when_isolated_path
-      parent,                                        // parent
-      nullptr);                                      // extinfo
-  if (ns == nullptr) {
-    LOGE("android_create_namespace failed for %s", dir);
-    return nullptr;
-  }
-
-  android_dlextinfo ext = {};
-  ext.flags = ANDROID_DLEXT_USE_NAMESPACE;
-  ext.library_namespace = ns;
-  handle = android_dlopen_ext(path, RTLD_NOW | RTLD_LOCAL, &ext);
-  if (handle == nullptr) {
-    const char* err = dlerror();
-    LOGE("android_dlopen_ext %s failed: %s", path, err != nullptr ? err : "unknown");
-  }
-  return handle;
-}
-
-// libFraunhoferAAC.so 是否已经进场（按需 dlopen，AAC 软件编码时才加载）
-static bool aac_lib_present() {
-  bool found = false;
-  dl_iterate_phdr([](struct dl_phdr_info* info, size_t, void* data) {
-    if (info->dlpi_name == nullptr) return 0;
-    const char* slash = strrchr(info->dlpi_name, '/');
-    const char* leaf = slash != nullptr ? slash + 1 : info->dlpi_name;
-    if (strcmp(leaf, kAacLibName) == 0) {
-      *static_cast<bool*>(data) = true;
-      return 1;
-    }
-    return 0;
-  }, &found);
-  return found;
-}
-
 bool target_resolve() {
   // 主库解析过一次就够了；AAC 指针由 target_fill_aac 单独补
   if (g_stack.base != 0) return true;
@@ -776,48 +620,16 @@ bool target_measure_getters() {
 bool target_fill_aac() {
   if (g_stack.aacEncOpen != nullptr) return true;
   if (g_stack.base == 0) return false;
-  if (!aac_lib_present()) return false;
 
-  FindResult lib;
-  FindRequest req = {TARGET_LIB_NAME, &lib};
-  dl_iterate_phdr(phdr_cb, &req);
-  if (!lib.found) return false;
-
-  void* main_handle = xdl_open(lib.path, 0);
-  void* aac_handle = nullptr;
-  char aac_path[512];
-  snprintf(aac_path, sizeof(aac_path), "%s", lib.path);
-  char* slash = strrchr(aac_path, '/');
-  if (slash != nullptr) {
-    snprintf(slash + 1, sizeof(aac_path) - static_cast<size_t>(slash + 1 - aac_path),
-             "%s", kAacLibName);
-    aac_handle = load_aac_library(aac_path);
-  }
-  if (aac_handle == nullptr) {
-    if (main_handle != nullptr) xdl_close(main_handle);
-    return false;
-  }
-
-  auto sym = [&](const char* name, void* fallback_handle) -> void* {
-    void* p = main_handle != nullptr ? lookup(main_handle, name) : nullptr;
-    if (p == nullptr) p = lookup(fallback_handle, name);
-    return p;
-  };
-  g_stack.aacEncOpen = reinterpret_cast<aacEncOpen_t>(sym("aacEncOpen", aac_handle));
-  g_stack.aacEncClose = reinterpret_cast<aacEncClose_t>(sym("aacEncClose", aac_handle));
-  g_stack.aacEncEncode = reinterpret_cast<aacEncEncode_t>(sym("aacEncEncode", aac_handle));
-  g_stack.aacEncoder_SetParam =
-      reinterpret_cast<aacEncoder_SetParam_t>(sym("aacEncoder_SetParam", aac_handle));
-  g_stack.aacEncInfo = reinterpret_cast<aacEncInfo_t>(sym("aacEncInfo", aac_handle));
-
-  if (main_handle != nullptr) xdl_close(main_handle);
-  // aac_handle 是 dlopen 拿的，故意不关：关闭会让已解析的函数指针悬空
-
-  const bool ok = g_stack.aacEncOpen != nullptr && g_stack.aacEncClose != nullptr &&
-                  g_stack.aacEncEncode != nullptr && g_stack.aacEncoder_SetParam != nullptr &&
-                  g_stack.aacEncInfo != nullptr;
-  if (ok) LOGI("AAC encoder symbols filled in; the encoder is usable now");
-  return ok;
+  // 首选：编进 libaaceld.so 的 FDK-AAC。不依赖 ROM 提供什么，
+  // 也不受 linker namespace 限制（同一次加载，同一个 namespace）。
+  g_stack.aacEncOpen = reinterpret_cast<aacEncOpen_t>(&::aacEncOpen);
+  g_stack.aacEncClose = reinterpret_cast<aacEncClose_t>(&::aacEncClose);
+  g_stack.aacEncEncode = reinterpret_cast<aacEncEncode_t>(&::aacEncEncode);
+  g_stack.aacEncoder_SetParam = reinterpret_cast<aacEncoder_SetParam_t>(&::aacEncoder_SetParam);
+  g_stack.aacEncInfo = reinterpret_cast<aacEncInfo_t>(&::aacEncInfo);
+  LOGI("using the FDK-AAC built into this module");
+  return true;
 }
 
 bool target_measure_ota() {

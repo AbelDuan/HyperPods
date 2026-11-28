@@ -50,6 +50,22 @@ target_include_directories(shadowhook_static PUBLIC
 target_compile_options(shadowhook_static PRIVATE -Os -ffunction-sections -fdata-sections -w)
 target_link_libraries(shadowhook_static PUBLIC log)
 
+# ---------------------------------------------------------------------------
+# FDK-AAC（上游 mstorsjo/fdk-aac，CMake 构建）
+#
+# 为什么自带：这台 ROM 的蓝牙栈把 FDK-AAC 拆成了独立的 libFraunhoferAAC.so，
+# 而且只有普通 AAC 真正走软件编码时才 dlopen 它。AAC-ELD 一上来就要用，
+# 那时的库永远不在，编码器拿不到函数 → 静音。
+# 自建 namespace 加载又被 linker 拒（libc 的 IE 模型不允许进程内重复加载）。
+# 所以直接把这套编码器编进来，不依赖 ROM 提供什么。
+# ---------------------------------------------------------------------------
+set(FDK_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fdk-aac)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(FDK_AAC_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+set(FDK_AAC_INSTALL_PKGCONFIG_MODULE OFF CACHE BOOL "" FORCE)
+add_subdirectory(${FDK_DIR} ${CMAKE_CURRENT_BINARY_DIR}/fdk-aac EXCLUDE_FROM_ALL)
+
 add_library(aaceld SHARED
     aaceld_entry.cpp
     target.cpp
@@ -57,8 +73,11 @@ add_library(aaceld SHARED
     eld_encoder.cpp
 )
 
-target_include_directories(aaceld PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(aaceld PRIVATE shadowhook_static log dl)
+target_include_directories(aaceld PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+    ${FDK_DIR}/cpp/libAACenc/include
+    ${FDK_DIR}/cpp/libSYS/include)
+target_link_libraries(aaceld PRIVATE shadowhook_static fdk-aac log dl)
 
 target_compile_options(aaceld PRIVATE
     -Wall -Wextra -Werror
