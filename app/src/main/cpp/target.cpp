@@ -439,21 +439,26 @@ static void* load_aac_library(const char* path) {
 
   // default_library_path 要把库自己的目录和系统库目录都带上，
   // 否则 libc/liblog 这些依赖解析不了
+  // ld_library_path 和 default_library_path 都要带系统库目录，
+  // 否则 libc/liblog/libm 这些依赖在新 namespace 里找不到
   char lib_paths[1024];
-  snprintf(lib_paths, sizeof(lib_paths), "%s:/apex/com.android.art/lib64:/system/lib64", dir);
+  snprintf(lib_paths, sizeof(lib_paths),
+           "%s:/apex/com.android.art/lib64:/apex/com.android.runtime/lib64:/system/lib64", dir);
 
   create_namespace_t create_ns = resolve_create_namespace();
   if (create_ns == nullptr) {
     LOGE("android_create_namespace not available on this build");
     return nullptr;
   }
+  // 有 default namespace 就挂在它下面，这样系统库能继承过来
+  android_namespace_t* parent = android_get_exported_namespace("default");
   android_namespace_t* ns = create_ns(
       "aaceld_aac",                                  // name
-      dir,                                           // ld_library_path
+      lib_paths,                                     // ld_library_path
       lib_paths,                                     // default_library_path
       0 /* ANDROID_NAMESPACE_TYPE_REGULAR，公开头文件里没有这个宏 */,
       nullptr,                                       // permitted_when_isolated_path
-      nullptr,                                       // parent
+      parent,                                        // parent
       nullptr);                                      // extinfo
   if (ns == nullptr) {
     LOGE("android_create_namespace failed for %s", dir);
