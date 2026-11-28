@@ -780,8 +780,12 @@ endif()
 add_library(fdk-aac ${libfdk_aac_SOURCES})
 add_library(FDK-AAC::fdk-aac ALIAS fdk-aac)
 
-add_library(fdk-xhe-aac ${libfdk_xhe_aac_SOURCES})
-add_library(FDK-XHE-AAC::fdk-xhe-aac ALIAS fdk-xhe-aac)
+# 本工程只用 AAC-ELD 编码，不需要 xhe-aac。它依赖仓库根目录的 xhe-aac/，
+# 这里没有带进来，所以不建这个 target（导出/安装段已经跟着关掉了）。
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/xhe-aac)
+  add_library(fdk-xhe-aac ${libfdk_xhe_aac_SOURCES})
+  add_library(FDK-XHE-AAC::fdk-xhe-aac ALIAS fdk-xhe-aac)
+endif()
 
 ## Library target configuration
 
@@ -804,6 +808,7 @@ target_include_directories(fdk-aac
     cpp/libFDK/include
     cpp/libPCMutils/include)
 
+if(TARGET fdk-xhe-aac)
 target_include_directories(fdk-xhe-aac
   PUBLIC
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
@@ -846,10 +851,13 @@ target_include_directories(fdk-xhe-aac
     xhe-aac/utillib/include/IISutillib
     xhe-aac/writeonlybitbuf/include
     xhe-aac/xHEAACEnc/include)
+endif()
 
 ### Link math library if required
 target_link_libraries(fdk-aac PRIVATE $<$<BOOL:${HAVE_LIBM}>:m>)
+if(TARGET fdk-xhe-aac)
 target_link_libraries(fdk-xhe-aac PRIVATE $<$<BOOL:${HAVE_LIBM}>:m>)
+endif()
 
 ### Set public headers and shared library version. Version info is critical for Unix-like OSes.
 set_target_properties(fdk-aac PROPERTIES
@@ -859,12 +867,14 @@ set_target_properties(fdk-aac PROPERTIES
   MACHO_COMPATIBILITY_VERSION 3.0.0
   MACHO_CURRENT_VERSION 3.4.0
   LINKER_LANGUAGE C)
+if(TARGET fdk-xhe-aac)
 set_target_properties(fdk-xhe-aac PROPERTIES
   PUBLIC_HEADER "${fdk_xhe_aacinclude_HEADERS}"
   VERSION 0.0.0
   SOVERSION 0
   MACHO_COMPATIBILITY_VERSION 1.0.0
   MACHO_CURRENT_VERSION 1.0.0)
+endif()
 
 ### Some compiler options from Makefile.am
 if(MSVC)
@@ -877,7 +887,9 @@ endif()
 
 if((MINGW OR CYGWIN) AND BUILD_SHARED_LIBS)
   set_property(TARGET fdk-aac PROPERTY RUNTIME_OUTPUT_NAME fdk-aac-2)
-  set_property(TARGET fdk-xhe-aac PROPERTY RUNTIME_OUTPUT_NAME fdk-xhe-aac-0)
+  if(TARGET fdk-xhe-aac)
+    set_property(TARGET fdk-xhe-aac PROPERTY RUNTIME_OUTPUT_NAME fdk-xhe-aac-0)
+  endif()
 endif()
 
 ## Library installation
@@ -889,11 +901,13 @@ install(TARGETS fdk-aac EXPORT fdk-aac-targets
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT DEV
   PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/fdk-aac COMPONENT DEV)
 
+if(TARGET fdk-xhe-aac)
 install(TARGETS fdk-xhe-aac EXPORT fdk-xhe-aac-targets
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT BIN
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT DEV
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} COMPONENT DEV
   PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/fdk-xhe-aac COMPONENT DEV)
+endif()
 
 ### Configure and install pkg-config module.
 if(FDK_AAC_INSTALL_PKGCONFIG_MODULE)
