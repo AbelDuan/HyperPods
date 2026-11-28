@@ -167,7 +167,6 @@ struct FindResult {
 
 // 新版 ROM（HyperOS 4 / Android 17）把 FDK-AAC 从蓝牙栈里拆成了独立的
 // libFraunhoferAAC.so，主库里这几个符号变成 UND，只在主库里查必然查不到。
-constexpr const char* kAacLibName = "libFraunhoferAAC.so";
 
 struct FindRequest {
   const char* name;
@@ -452,31 +451,10 @@ bool target_resolve() {
     return false;
   }
 
-  // FDK-AAC 在新版 ROM 里被拆成了独立库，而且是按需 dlopen 的：
-  // libbluetooth_jni.so 里只有对它的引用，进程 maps 里查不到，
-  // dl_iterate_phdr 也遍历不到。这里按主库所在目录把它显式加载进来。
+  // AAC 编码器不用 ROM 里的 libFraunhoferAAC.so：它被拆成独立库且按需加载，
+  // 而 AAC-ELD 一上来就要用，等不到。编码器已经编进这个 so，见 target_fill_aac。
   void* aac_handle = nullptr;
-  bool aac_external = false;
-  FindResult aac_lib;
-  FindRequest aac_req = {kAacLibName, &aac_lib};
-  dl_iterate_phdr(phdr_cb, &aac_req);
-  if (aac_lib.found) {
-    aac_handle = xdl_open(aac_lib.path, 0);
-  } else {
-    char aac_path[512];
-    snprintf(aac_path, sizeof(aac_path), "%s", lib.path);
-    char* slash = strrchr(aac_path, '/');
-    if (slash != nullptr) {
-      snprintf(slash + 1, sizeof(aac_path) - static_cast<size_t>(slash + 1 - aac_path),
-               "%s", kAacLibName);
-      aac_handle = load_aac_library(aac_path);
-      if (aac_handle == nullptr) {
-        LOGE("could not load %s by any route", aac_path);
-      }
-    }
-  }
-  if (aac_handle != nullptr) aac_external = true;
-  if (aac_external) LOGI("%s loaded, using it for the AAC encoder symbols", kAacLibName);
+  constexpr bool aac_external = false;
 
   int missing = 0, found = 0, aac_missing = 0;
   for (const Name& n : kNames) {
@@ -528,11 +506,10 @@ bool target_resolve() {
     return false;
   }
   if (aac_missing != 0) {
-    // FDK-AAC 在部分 ROM 上按需 dlopen。这里的关键是：OpusSourceCtor 是在蓝牙栈
-    // 启动时调用的，比这个库进场早得多。如果整个解析要等 AAC 才放行，
-    // 改优先级那个 hook 就永远赶不上，AirPods 会一直选中优先级更高的 AAC。
-    // 所以主库确认后就返回成功，先装 hook；AAC 的指针留给 target_fill_aac 之后补。
-    LOGI("%d AAC symbol(s) unresolved; installing the hooks first and filling them in later",
+    // 主库里没有编码器符号是正常的：这块 ROM 把 FDK-AAC 拆成了独立的
+    // libFraunhoferAAC.so，而且只在普通 AAC 走软件编码时才加载。
+    // 本模块自带 FDK-AAC，指针由 target_fill_aac 直接指向自己的实现。
+    LOGI("%d AAC symbol(s) not in the main library; this module supplies its own encoder",
          aac_missing);
   }
 
@@ -578,6 +555,8 @@ bool target_resolve() {
        "encoder interval is in %s",
        found, sizeof(kNames) / sizeof(kNames[0]), (void*)lib.base,
        g_interval_in_us ? "microseconds" : "milliseconds");
+  // 编码器是编进来的，主库符号齐了就能直接填，不用等任何外部库
+  target_fill_aac();
   return true;
 }
 
