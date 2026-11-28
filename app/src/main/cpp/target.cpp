@@ -513,7 +513,8 @@ static void* load_aac_library(const char* path) {
   android_namespace_t* parent = nullptr;
   if (get_ns != nullptr) {
     // default 不一定被导出，几个常见名字都试一下
-    for (const char* n : {"default", "system", "classloader-namespace"}) {
+    static const char* kParentNames[] = {"default", "system", "classloader-namespace"};
+    for (const char* n : kParentNames) {
       parent = get_ns(n);
       if (parent != nullptr) {
         LOGI("inheriting from namespace %s", n);
