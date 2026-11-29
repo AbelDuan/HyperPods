@@ -241,3 +241,52 @@ rsh 'settings put global hpb_battery_bridge 1'        # 电量写入
 ```
 
 任一项排查时可以先关掉对应功能，确认问题是否出在桥接层。
+
+
+## 9. AAC-ELD 最终架构（2026-11-29）
+
+编码器不在本模块里，独立成一个 KSU 模块 `aaceld_a2dp`（源码 `aaceld/`，
+CI workflow `aaceld.yml`）。本模块只保留耳机详情页的三个开关，
+通过系统属性控制它。
+
+### 为什么不在 LSPosed 里做
+
+`com.android.bluetooth` 和 `com.xiaomi.bluetooth` 共享
+`android.uid.bluetooth`(1002)。LSPosed 按 UID 匹配，注入目标由进程启动时序
+决定，实测同一个 scope 配置在不同时刻分别注入到栈和设置界面，无法保证。
+而 AAC-ELD 必须注入到栈进程。改成 Zygisk 模块就绕开了这个问题。
+
+### 两个必须避开的坑
+
+**1. targetSdk 必须是 37**
+
+本机 Android 17(API 37) + LSPosed 2.2.2 的硬门槛：模块 APK 必须
+`minSdk 35` + `targetSdk 37`。写成 36 时模块被**静默跳过** —— 管理器里
+开关是开的、作用域也勾了，但进程里连模块自己的 install 日志都打不出来。
+这一条是"注入时有时无"的真正原因。
+
+**2. 两边不能同时加载 libaaceld.so**
+
+本模块如果也编一份 AAC-ELD 的 native 代码，会和 KSU 模块各装一遍 hook：
+
+```
+using the FDK-AAC built into this module   ← 两次
+installed 16 hooks, some failed
+installed 4 hooks, some failed
+```
+
+所以 `cpp/` 下的 target/hooks/eld_encoder/fdk-aac/shadowhook 已全部移除，
+CMake 只保留 `hyperpods_hook`（L2CAP 那部分）。
+
+### 属性
+
+全部挂在 `persist.bluetooth.` 下（`bluetooth_prop`，蓝牙进程可写）。
+旧的 `persist.aaceld.*` 是 `default_prop`，只有 root 能写，已废弃。
+
+| 属性 | 作用 |
+|---|---|
+| `persist.bluetooth.aaceld.enabled` | 总开关 |
+| `persist.bluetooth.aaceld.priority` | codec 槽位优先级，HyperOS 4 默认 1501，必须 > AAC 的 2001（用 8001） |
+| `persist.bluetooth.opus.enabled` | 占住 Opus 槽位 |
+| `persist.bluetooth.aaceld.vbr` | 可变码率 |
+| `persist.bluetooth.aaceld.bitrate` | 码率上限 |
