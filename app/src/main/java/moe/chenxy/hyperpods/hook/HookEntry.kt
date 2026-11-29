@@ -27,7 +27,7 @@ object HookEntry : IYukiHookXposedInit {
             // 放在最后：目标类在栈进程里不一定齐全，失败也不能影响上面那些。
             runCatching { loadHooker(MiBluetoothToastHook) }
                 .onFailure { android.util.Log.w("HyperPodsBridge",
-                    "超级岛通知 hook 未装上（目标类在栈进程可能不存在）: ${'$'}{it.message}") }
+                    "超级岛通知 hook 未装上（目标类在栈进程可能不存在）: " + it.message) }
         }
         loadApp("com.xiaomi.bluetooth") {
             loadHooker(ModuleStatusHook("com.xiaomi.bluetooth"))
