@@ -19,12 +19,12 @@ apksign {
 
 android {
     namespace = "moe.chenxy.hyperpods"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "io.github.mo_setian.hyperpods"
         minSdk = 35
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 34
         versionName = "4.0.0-AAP-W-HyperOS4"
         val revision = providers.exec {
