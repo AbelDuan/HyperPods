@@ -101,9 +101,9 @@ public final class BridgeEntry {
             // 只会注入先启动的栈，设置界面永远拿不到。这些 hook 必须跟着栈走，
             // 否则超级岛通知、佩戴检测同步、ANC 写入全部失效。
             hookApplication(classLoader);
-            // AAC-ELD 编码器：hook libbluetooth_jni.so 的 A2DP codec 接口。
-            // 库或栈不适配时返回 false，不影响其它功能。
-            AacEldBridge.INSTANCE.start();
+            // AAC-ELD 编码器不在这个模块里：它由独立的 KSU 模块（Zygisk 注入）
+            // 负责。两边都加载 libaaceld.so 会各自装一遍 hook，互相踩，
+            // 结果是「installed N hooks, some failed」。所以这里不启动。
             return;
         }
         if (!"com.xiaomi.bluetooth".equals(packageName)) {
