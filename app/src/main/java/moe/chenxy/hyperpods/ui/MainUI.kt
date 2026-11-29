@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import moe.chenxy.hyperpods.MainActivity
 import moe.chenxy.hyperpods.R
 import moe.chenxy.hyperpods.pods.NoiseControlMode
+import moe.chenxy.hyperpods.utils.AacEldPrefs
 import moe.chenxy.hyperpods.utils.AACPManager
 import moe.chenxy.hyperpods.utils.CustomEq
 import moe.chenxy.hyperpods.utils.CustomEqState
@@ -78,6 +79,7 @@ fun MainUI() {
     val initialPolicy = remember(context) { AppPreferences.read(context) }
     val earDetectionEnable = remember { mutableStateOf(initialPolicy.earDetection) }
     val earDetectionParams = remember { mutableStateOf(EarDetectionParams((-1).toByte(), (-1).toByte())) }
+    val aacEld = remember { mutableStateOf(AacEldPrefs.read()) }
     val batteryParams = remember { mutableStateOf(BatteryParams()) }
     val autoSwitchToSpeaker = remember { mutableStateOf(initialPolicy.switchSpeaker) }
     val settings = remember { mutableStateMapOf<String, Int>() }
@@ -287,6 +289,11 @@ fun MainUI() {
             onEarDetectionChanged = {
                 setEarDetection(it, autoSwitchToSpeaker.value)
             },
+            aacEld = aacEld.value,
+            onAacEldChange = { next ->
+                aacEld.value = next
+                AacEldPrefs.save(next)
+            },
             autoSwitchToSpeaker = autoSwitchToSpeaker.value,
             onAutoSwitchToSpeakerChange = {
                 setEarDetection(earDetectionEnable.value, it)
@@ -369,6 +376,8 @@ fun AppHorizontalPager(
     earDetectionParams: EarDetectionParams,
     earDetectionEnable: Boolean,
     onEarDetectionChanged: (Boolean) -> Unit,
+    aacEld: AacEldPrefs.State,
+    onAacEldChange: (AacEldPrefs.State) -> Unit,
     autoSwitchToSpeaker: Boolean,
     onAutoSwitchToSpeakerChange: (Boolean) -> Unit,
     personlizedVolume: Boolean,
@@ -435,6 +444,8 @@ fun AppHorizontalPager(
                                 earDetectionParams = earDetectionParams,
                                 earDetectionEnable = earDetectionEnable,
                                 onEarDetectionChanged = onEarDetectionChanged,
+                                aacEld = aacEld,
+                                onAacEldChange = onAacEldChange,
                                 autoSwitchToSpeaker = autoSwitchToSpeaker,
                                 onAutoSwitchToSpeakerChange = onAutoSwitchToSpeakerChange,
                                 personlizedVolume = personlizedVolume,

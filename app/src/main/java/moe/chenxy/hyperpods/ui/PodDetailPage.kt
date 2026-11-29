@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import moe.chenxy.hyperpods.ui.components.*
 import top.yukonga.miuix.kmp.icon.icons.useful.*
 import androidx.compose.ui.platform.LocalContext
+import moe.chenxy.hyperpods.utils.AacEldPrefs
 import moe.chenxy.hyperpods.utils.HyperPodsBroadcasts
 import moe.chenxy.hyperpods.utils.data.HyperPodsAction
 
@@ -82,6 +83,8 @@ fun PodDetailPage(
     earDetectionParams: EarDetectionParams,
     earDetectionEnable: Boolean,
     onEarDetectionChanged: (Boolean) -> Unit,
+    aacEld: AacEldPrefs.State,
+    onAacEldChange: (AacEldPrefs.State) -> Unit,
     autoSwitchToSpeaker: Boolean,
     onAutoSwitchToSpeakerChange: (Boolean) -> Unit,
     personlizedVolume: Boolean,
@@ -272,6 +275,18 @@ fun PodDetailPage(
                             }
                             MinimalToggle(stringResource(R.string.fidelity_detection), stringResource(R.string.minimal_detection_summary),
                                 earDetectionEnable, onCheckedChange = onEarDetectionChanged)
+                            FidelityDivider()
+                            // AAC-ELD：编码器在 KSU 模块里，这三项直接写系统属性
+                            MinimalToggle("AAC-ELD 高解析音频",
+                                "AirPods 走 Apple 的低延迟编码，音质和延迟都优于普通 AAC。改动需重连耳机生效。",
+                                aacEld.enabled,
+                                onCheckedChange = { onAacEldChange(aacEld.copy(enabled = it)) })
+                            if (aacEld.enabled) {
+                                MinimalToggle("可变码率 (VBR)",
+                                    "按音乐内容分配码率，macOS 也是这么发的。关闭则固定为最高码率。",
+                                    aacEld.vbr,
+                                    onCheckedChange = { onAacEldChange(aacEld.copy(vbr = it)) })
+                            }
                         }
                     }
                     if (CustomEq.supportsModel(model) || customEqState.value != null) item(key = "home_eq") {
