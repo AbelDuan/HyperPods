@@ -24,8 +24,8 @@ bool hooks_dry_run();
 
 namespace {
 
-constexpr const char* kPropEnabled = "persist.aaceld.enabled";
-constexpr const char* kPropDryRun = "persist.aaceld.dryrun";
+constexpr const char* kPropEnabled = "persist.bluetooth.aaceld.enabled";
+constexpr const char* kPropDryRun = "persist.bluetooth.aaceld.dryrun";
 constexpr const char* kAacLibName = "libFraunhoferAAC.so";
 
 // 与实际加载时机对齐：AdapterService 起得晚，轮询两分钟足够。

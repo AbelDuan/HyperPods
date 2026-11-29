@@ -54,6 +54,14 @@ public final class BridgeEntry {
     private static final String AIRPODS_INFO_CLASS =
             "com.android.bluetooth.ble.app.fastconnect.airpods.AirPodsInfo";
     private static final String ACTION_SYSTEM_SYNC = "io.github.mo_setian.hyperpods.action.system_sync";
+    /** HyperPods 把 AAC-ELD 的三个开关推过来，由蓝牙进程写进属性。 */
+    private static final String ACTION_AAC_ELD_SETTINGS =
+            "io.github.mo_setian.hyperpods.action.aac_eld_settings";
+    /** 属性必须挂在 persist.bluetooth. 下：persist.aaceld.* 是 default_prop，
+     *  只有 root 能写，蓝牙进程写得动的是 bluetooth_prop。 */
+    private static final String PROP_AAC_ELD_ENABLED = "persist.bluetooth.aaceld.enabled";
+    private static final String PROP_AAC_ELD_BITRATE = "persist.bluetooth.aaceld.bitrate";
+    private static final String PROP_AAC_ELD_VBR = "persist.bluetooth.aaceld.vbr";
     private static final String HYPERPODS_PROC = "com.android.bluetooth";
 
     private static final String BOLT = "\u26A1";
@@ -88,6 +96,11 @@ public final class BridgeEntry {
         }
         if ("com.android.bluetooth".equals(packageName)) {
             hookAncTrust(classLoader);
+            // 通知监听、ANC 写入、状态同步原来只装在设置界面进程。
+            // 但 LSPosed 按 UID 注入，蓝牙栈和设置界面共享 android.uid.bluetooth，
+            // 只会注入先启动的栈，设置界面永远拿不到。这些 hook 必须跟着栈走，
+            // 否则超级岛通知、佩戴检测同步、ANC 写入全部失效。
+            hookApplication(classLoader);
             // AAC-ELD 编码器：hook libbluetooth_jni.so 的 A2DP codec 接口。
             // 库或栈不适配时返回 false，不影响其它功能。
             AacEldBridge.INSTANCE.start();
@@ -1057,6 +1070,51 @@ public final class BridgeEntry {
     }
 
     private static volatile android.content.BroadcastReceiver systemSyncReceiver;
+
+    /** 收 App 推来的 AAC-ELD 开关，写进属性。编码器每秒读一次，改完立即生效。 */
+    private static void installAacEldSettingsReceiver(Context ctx) {
+        if (aacEldSettingsReceiver != null) {
+            return;
+        }
+        try {
+            android.content.BroadcastReceiver r = new android.content.BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    if (intent == null) {
+                        return;
+                    }
+                    boolean enabled = intent.getBooleanExtra("enabled", true);
+                    int bitrate = intent.getIntExtra("bitrate", 0);
+                    boolean vbr = intent.getBooleanExtra("vbr", true);
+                    setProp(PROP_AAC_ELD_ENABLED, enabled ? "true" : "false");
+                    setProp(PROP_AAC_ELD_BITRATE, String.valueOf(bitrate));
+                    setProp(PROP_AAC_ELD_VBR, vbr ? "true" : "false");
+                    log("aaceld settings -> enabled=" + enabled + " bitrate=" + bitrate + " vbr=" + vbr);
+                }
+            };
+            android.content.IntentFilter f = new android.content.IntentFilter(ACTION_AAC_ELD_SETTINGS);
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                ctx.registerReceiver(r, f, Context.RECEIVER_EXPORTED);
+            } else {
+                ctx.registerReceiver(r, f);
+            }
+            aacEldSettingsReceiver = r;
+            log("aaceld settings receiver installed");
+        } catch (Throwable t) {
+            log("install aaceld settings receiver failed: " + t);
+        }
+    }
+
+    private static volatile android.content.BroadcastReceiver aacEldSettingsReceiver;
+
+    private static void setProp(String key, String value) {
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            sp.getMethod("set", String.class, String.class).invoke(null, key, value);
+        } catch (Throwable t) {
+            log("setProp " + key + " failed: " + t);
+        }
+    }
 
     private static void handleSystemSync(Context ctx, Intent i) {
         if (i == null || !flag(GLOBAL_BATTERY)) {

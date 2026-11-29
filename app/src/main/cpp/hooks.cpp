@@ -131,7 +131,7 @@ void maybe_strip_delay_report(BT_HDR* buf) {
     i += 2 + losc;
   }
   if (!eld || delay_at == 0 || delay_at + 2 != buf->len) return;
-  if (g_stack.osi_property_get_bool("persist.aaceld.delay_report", true)) {
+  if (g_stack.osi_property_get_bool("persist.bluetooth.aaceld.delay_report", true)) {
     LOGI("SET_CONFIGURATION for AAC-ELD keeps Delay Reporting");
     return;
   }
@@ -205,7 +205,7 @@ bool h_VendorInitCodecConfig(int codec_index, void* cfg) {
   if (codec_index != ELD_CODEC_INDEX) return o_VendorInitCodecConfig(codec_index, cfg);
   LOGI("hit: VendorInitCodecConfig for our index");
   if (cfg == nullptr) return false;
-  bool vbr = g_stack.osi_property_get_bool("persist.aaceld.vbr", true);
+  bool vbr = g_stack.osi_property_get_bool("persist.bluetooth.aaceld.vbr", true);
   eld_build_info(static_cast<uint8_t*>(cfg), negotiated_bitrate(0), vbr, ELD_CH_STEREO);
   return true;
 }
@@ -320,7 +320,7 @@ constexpr int kDefaultSlotPriority = 8001;
 
 void h_OpusSourceCtor(void* self, int priority) {
   if (g_ready.load(std::memory_order_relaxed)) {
-    const int wanted = g_stack.osi_property_get_int32("persist.aaceld.priority", kDefaultSlotPriority);
+    const int wanted = g_stack.osi_property_get_int32("persist.bluetooth.aaceld.priority", kDefaultSlotPriority);
     if (wanted > 0 && wanted != priority) {
       LOGI("codec slot priority %d -> %d", priority, wanted);
       priority = wanted;
@@ -358,7 +358,7 @@ bool h_SourceSetupCodec(const void* peer, void* promise) {
   if (!can || !ok) return ok;
   const bool after = g_stack.a2dp_is_hal_offloading();
   if (before == after) return ok;
-  if (!g_stack.osi_property_get_bool("persist.aaceld.session_start", true)) {
+  if (!g_stack.osi_property_get_bool("persist.bluetooth.aaceld.session_start", true)) {
     LOGI("audio session changed to %s encoding; not started here (persist.aaceld.session_start)",
          after ? "DSP" : "software");
     return ok;
@@ -432,7 +432,7 @@ int h_OpusSetCodecConfig(void* self, const uint8_t* peer, bool is_capability, ui
   // The headset advertises VBR as supported, and macOS's own SET_CONFIGURATION
   // carries the bit set, so this matches the one configuration known to be
   // accepted whatever rate mode the encoder then runs.
-  bool vbr = g_stack.osi_property_get_bool("persist.aaceld.vbr", true);
+  bool vbr = g_stack.osi_property_get_bool("persist.bluetooth.aaceld.vbr", true);
   eld_build_info(result, rate, vbr, stereo ? ELD_CH_STEREO : ELD_CH_MONO);
 
   g_stack.recursive_mutex_lock(obj + g_layout.mutex);

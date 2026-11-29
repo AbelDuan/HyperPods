@@ -21,20 +21,20 @@ namespace {
 
 // Tunables. All are read when a stream starts, so changing one needs a pause
 // and resume, not a rebuild or a reboot.
-constexpr const char* kPropBitrate   = "persist.aaceld.bitrate";
-constexpr const char* kPropFrames    = "persist.aaceld.frames_per_packet";
-constexpr const char* kPropRateMode  = "persist.aaceld.bitratemode";
-constexpr const char* kPropSbr       = "persist.aaceld.sbr";
-constexpr const char* kPropSbrRatio  = "persist.aaceld.sbr_ratio";
-constexpr const char* kPropPeak      = "persist.aaceld.peak_bitrate";
-constexpr const char* kPropAfterburn = "persist.aaceld.afterburner";
-constexpr const char* kPropRtpMs     = "persist.aaceld.rtp_ms";
-constexpr const char* kPropMaxPkt    = "persist.aaceld.max_packets_per_tick";
-constexpr const char* kPropMaxQueue  = "persist.aaceld.max_queue";
-constexpr const char* kPropSeqGaps   = "persist.aaceld.rtp_seq_gaps";
-constexpr const char* kPropKickMs    = "persist.aaceld.recover_kick_ms";
-constexpr const char* kPropMarker    = "persist.aaceld.rtp_marker";
-constexpr const char* kPropSsrc      = "persist.aaceld.rtp_ssrc";
+constexpr const char* kPropBitrate   = "persist.bluetooth.aaceld.bitrate";
+constexpr const char* kPropFrames    = "persist.bluetooth.aaceld.frames_per_packet";
+constexpr const char* kPropRateMode  = "persist.bluetooth.aaceld.bitratemode";
+constexpr const char* kPropSbr       = "persist.bluetooth.aaceld.sbr";
+constexpr const char* kPropSbrRatio  = "persist.bluetooth.aaceld.sbr_ratio";
+constexpr const char* kPropPeak      = "persist.bluetooth.aaceld.peak_bitrate";
+constexpr const char* kPropAfterburn = "persist.bluetooth.aaceld.afterburner";
+constexpr const char* kPropRtpMs     = "persist.bluetooth.aaceld.rtp_ms";
+constexpr const char* kPropMaxPkt    = "persist.bluetooth.aaceld.max_packets_per_tick";
+constexpr const char* kPropMaxQueue  = "persist.bluetooth.aaceld.max_queue";
+constexpr const char* kPropSeqGaps   = "persist.bluetooth.aaceld.rtp_seq_gaps";
+constexpr const char* kPropKickMs    = "persist.bluetooth.aaceld.recover_kick_ms";
+constexpr const char* kPropMarker    = "persist.bluetooth.aaceld.rtp_marker";
+constexpr const char* kPropSsrc      = "persist.bluetooth.aaceld.rtp_ssrc";
 
 // The two bit-rate settings on the headset's page in Settings. They live
 // under persist.bluetooth. because that is a property the Settings app is
@@ -68,7 +68,7 @@ constexpr int kUserPollTicks = 33;
 // the PCM the stack hands over and how the two channels line up in time. It
 // answers "is the stereo image already wrong before the encoder" without any
 // capture. persist.aaceld.pcm_stats=true turns it on at the next stream start.
-constexpr const char* kPropPcmStats = "persist.aaceld.pcm_stats";
+constexpr const char* kPropPcmStats = "persist.bluetooth.aaceld.pcm_stats";
 
 // Millisecond RTP timestamps are taken from the real clock at the moment a
 // packet is sent, as macOS and the USBPods firmware do. This stack sends so
@@ -77,7 +77,7 @@ constexpr const char* kPropPcmStats = "persist.aaceld.pcm_stats";
 // from the clock plus a small random offset below this many microseconds,
 // which gives steps of 27 to 33 with the long-run rate still exactly real
 // time. 0 turns it off.
-constexpr const char* kPropRtpJitter = "persist.aaceld.rtp_ms_jitter_us";
+constexpr const char* kPropRtpJitter = "persist.bluetooth.aaceld.rtp_ms_jitter_us";
 constexpr int kDefaultRtpJitterUs = 3000;
 
 // Every stream starts on the sample count and changes to millisecond stamps
@@ -92,8 +92,8 @@ constexpr int kDefaultRtpJitterUs = 3000;
 //   persist.aaceld.rtp_ms_lag    stamp each packet with the time the previous
 //                                one was sent, which is what the USBPods
 //                                firmware does (its first two stamps are 0).
-constexpr const char* kPropRtpMsAfter = "persist.aaceld.rtp_ms_after";
-constexpr const char* kPropRtpMsLag   = "persist.aaceld.rtp_ms_lag";
+constexpr const char* kPropRtpMsAfter = "persist.bluetooth.aaceld.rtp_ms_after";
+constexpr const char* kPropRtpMsLag   = "persist.bluetooth.aaceld.rtp_ms_lag";
 constexpr int kDefaultRtpMsAfter = 6000;
 constexpr int kPcmStatsFrames = 100;
 
@@ -1023,7 +1023,7 @@ void eld_send_frames(uint64_t /*timestamp_us*/) {
     const bool want_ms = g_stack.osi_property_get_bool(kPropRtpMs, false);
     if (want_ms != g_cb.rtp_ms_prop) {
       g_cb.rtp_ms_prop = want_ms;
-      set_rtp_unit(want_ms, "persist.aaceld.rtp_ms changed");
+      set_rtp_unit(want_ms, "persist.bluetooth.aaceld.rtp_ms changed");
     }
   }
 
@@ -1031,7 +1031,7 @@ void eld_send_frames(uint64_t /*timestamp_us*/) {
   if (g_cb.rtp_ms_after > 0 && !g_cb.rtp_auto_done && g_cb.stream_first_us != 0 &&
       now - g_cb.stream_first_us >= (uint64_t)g_cb.rtp_ms_after * 1000ull) {
     g_cb.rtp_auto_done = true;
-    set_rtp_unit(true, "persist.aaceld.rtp_ms_after");
+    set_rtp_unit(true, "persist.bluetooth.aaceld.rtp_ms_after");
   }
   const int64_t packet_us = kFrameUs * g_cb.frames_per_packet;
   if (g_cb.last_tick_us == 0) {
