@@ -192,7 +192,27 @@ rsh 'logcat -d | grep "HyperPodsBridge:" | tail -20'
   但 `__system_property_set(.., "")` 在 Android 10+ 无效，已改成写 `"ok"`
 - 其它必需符号缺失才判「不适配」，只有 AAC 缺失要留着重试
 
-**不生效时不会影响任何功能**：解析失败自动退出，桥接照常工作。
+**已解决**：改为自带 FDK-AAC（`third_party/fdk-aac`，静态编进 `libaaceld.so`），
+不再依赖 ROM 的 `libFraunhoferAAC.so`。实测稳定出包：
+
+```
+stats: 33.3 pkt/s, 178 kbps, encode 153 us/frame (1.53% of a core)
+       queue max 0, skipped frames 0, encode errors 0, oversize 0
+       l2cap ok/congested/failed 6999/0/0
+```
+
+走通的三个前提，缺一不可：
+
+1. `persist.aaceld.priority=8001` —— HyperOS 4 给这个 slot 的默认值是 1501，
+   低于 AAC 的 2001，AirPods 会一直选 AAC
+2. hook 必须在 codec 对象创建前装上 —— 所以主库符号一解析完就装，
+   不等任何外部库（`OpusSourceCtor` 随栈启动就走）
+3. `persist.bluetooth.opus.enabled=true`
+
+**LSPosed 同 UID 只注入一个进程**：`com.android.bluetooth` 和
+`com.xiaomi.bluetooth` 共享 `android.uid.bluetooth`(1002)，scope 里两个都勾着时，
+只有先启动的那个拿到注入。必须**只勾 `com.android.bluetooth`**，
+否则栈进程永远拿不到 hook（表现为 aaceld 日志一条都没有）。
 
 ## 8. 已知边界
 
