@@ -14,15 +14,20 @@ object HookEntry : IYukiHookXposedInit {
             loadHooker(SystemUIPluginHook)
         }
         loadApp("com.android.bluetooth") {
+            // BridgeEntry 必须排在最前面：它装的是广播信任放行、通知监听、
+            // ANC 写入、状态同步这些基础设施。如果先装的 hooker 因为找不到
+            // 目标类抛异常，后面的就整个被跳过，BridgeEntry 一条日志都打不出来。
+            // 系统蓝牙进程：放行 HyperPods 的广播信任校验
+            moe.dsh.hpb.BridgeEntry.install(packageName, appClassLoader, appContext)
             loadHooker(ModuleStatusHook("com.android.bluetooth"))
             loadHooker(HeadsetStateDispatcher)
             // 超级岛通知也挂这里：LSPosed 按 UID 注入，蓝牙栈和设置界面共享
             // android.uid.bluetooth(1002)，只会注入先启动的那个，也就是栈。
-            // 设置的界面进程因此永远拿不到注入，这些 hook 必须跟着栈走。
             // 目标类在 com.android.bluetooth.* 下，两个进程加载的是同一套代码。
-            loadHooker(MiBluetoothToastHook)
-            // 系统蓝牙进程：放行 HyperPods 的广播信任校验
-            moe.dsh.hpb.BridgeEntry.install(packageName, appClassLoader, appContext)
+            // 放在最后：目标类在栈进程里不一定齐全，失败也不能影响上面那些。
+            runCatching { loadHooker(MiBluetoothToastHook) }
+                .onFailure { android.util.Log.w("HyperPodsBridge",
+                    "超级岛通知 hook 未装上（目标类在栈进程可能不存在）: ${'$'}{it.message}") }
         }
         loadApp("com.xiaomi.bluetooth") {
             loadHooker(ModuleStatusHook("com.xiaomi.bluetooth"))
