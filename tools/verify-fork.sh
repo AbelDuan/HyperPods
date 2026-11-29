@@ -46,6 +46,27 @@ check "通知电量单行（caseTail 拼接）" app/src/main/java/moe/chenxy/hyp
 check "通知顺序 左右盒" app/src/main/java/moe/chenxy/hyperpods/hook/MiBluetoothToastHook.kt "leftEar + rightEar + caseTail"
 check "岛屿顺序 左右盒" app/src/main/java/moe/chenxy/hyperpods/utils/PodsIslandData.kt "盒放最后"
 
+echo "== AAC-ELD 架构（2026-11-29 定稿）"
+# 编码器在独立的 KSU 模块里，本模块只留开关，不能自带 native
+if [ -f app/src/main/cpp/target.cpp ] || [ -f app/src/main/cpp/eld_encoder.cpp ]; then
+    echo "  ✗ AAC-ELD native 代码又回到本模块了 —— 会和 KSU 模块各装一遍 hook 互相踩"
+    fail=$((fail + 1))
+else
+    echo "  ✓ AAC-ELD native 代码不在本模块"
+fi
+if [ -f app/src/main/java/moe/dsh/hpb/AacEldBridge.kt ]; then
+    echo "  ✗ AacEldBridge 又出现了 —— 加载 libaaceld.so 会和 KSU 模块冲突"
+    fail=$((fail + 1))
+else
+    echo "  ✓ 没有 AacEldBridge"
+fi
+check "AAC-ELD 开关在耳机详情页" app/src/main/java/moe/chenxy/hyperpods/ui/PodDetailPage.kt "AAC-ELD"
+check "开关写属性" app/src/main/java/moe/chenxy/hyperpods/utils/AacEldPrefs.kt "persist.bluetooth.aaceld.enabled"
+# Android 17 上 LSPosed 的硬门槛，写成 36 会静默跳过整个模块
+check "targetSdk 37" app/build.gradle.kts "targetSdk = 37"
+check "minSdk 35" app/build.gradle.kts "minSdk = 35"
+check "BridgeEntry 在可选 hook 之前" app/src/main/java/moe/chenxy/hyperpods/hook/HookEntry.kt "BridgeEntry.install"
+
 echo "== 构建脚本"
 check "CI 构建工作流在独立仓库" FORK.md "hyperpods-ci"
 

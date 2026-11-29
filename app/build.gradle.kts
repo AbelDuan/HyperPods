@@ -25,8 +25,8 @@ android {
         applicationId = "io.github.mo_setian.hyperpods"
         minSdk = 35
         targetSdk = 37
-        versionCode = 34
-        versionName = "4.0.0-AAP-W-HyperOS4"
+        versionCode = 41
+        versionName = "4.1.0-AAP-W-HyperOS4"
         val revision = providers.exec {
             workingDir(rootProject.projectDir)
             commandLine("git", "rev-parse", "--short=8", "HEAD")
