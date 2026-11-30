@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import moe.chenxy.hyperpods.MainActivity
 import moe.chenxy.hyperpods.R
 import moe.chenxy.hyperpods.pods.NoiseControlMode
@@ -105,6 +106,30 @@ fun MainUI() {
     }
     val ancMode = remember { mutableStateOf<NoiseControlMode?>(null) }
     val microphoneMode = remember { mutableStateOf(0) }
+    // AAC-ELD 切换后要断开重连耳机重新协商编码，这期间界面保持原样。
+    var aacEldReconnectPending by remember { mutableStateOf(false) }
+
+    fun clearPodsState(failed: Boolean) {
+        mainTitle.value = ""
+        canShowDetailPage.value = false
+        currentPodsInfo = null
+        batteryParams.value = BatteryParams()
+        earDetectionParams.value = EarDetectionParams((-1).toByte(), (-1).toByte())
+        ancMode.value = null
+        settings.clear()
+        customEqState = CustomEqState()
+        pendingSettings = emptySet()
+        settingFeedback.clear()
+        mainActivity?.onPodsDisconnected(failed)
+    }
+
+    LaunchedEffect(aacEldReconnectPending) {
+        if (!aacEldReconnectPending) return@LaunchedEffect
+        // 重连成功会发 CONNECTED、真断开会发一条不带 reconnect 的 DISCONNECTED，
+        // 两种都会把标记清掉。等不到就只是把标记摘掉，界面交给后面的真实事件。
+        delay(12_000)
+        aacEldReconnectPending = false
+    }
 
     DisposableEffect(context) {
         val broadcastReceiver = object : BroadcastReceiver() {
@@ -139,6 +164,7 @@ fun MainUI() {
                     }
 
                     HyperPodsAction.ACTION_PODS_CONNECTED -> {
+                        aacEldReconnectPending = false
                         val deviceInfo = p1.getParcelableExtra("device_info", AACPManager.Companion.AirPodsInformation::class.java)
                         val deviceName = p1.getStringExtra("device_name")
                         mainTitle.value = deviceInfo?.name ?: (deviceName ?: "")
@@ -193,17 +219,13 @@ fun MainUI() {
                     }
 
                     HyperPodsAction.ACTION_PODS_DISCONNECTED -> {
-                        mainTitle.value = ""
-                        canShowDetailPage.value = false
-                        currentPodsInfo = null
-                        batteryParams.value = BatteryParams()
-                        earDetectionParams.value = EarDetectionParams((-1).toByte(), (-1).toByte())
-                        ancMode.value = null
-                        settings.clear()
-                        customEqState = CustomEqState()
-                        pendingSettings = emptySet()
-                        settingFeedback.clear()
-                        mainActivity?.onPodsDisconnected(p1.getBooleanExtra("initialization_failed", false))
+                        // 改成 AAC-ELD 设置时是我们自己断开的：界面留在详情页等耳机连回来。
+                        if (p1.getBooleanExtra("reconnect", false)) {
+                            aacEldReconnectPending = true
+                            return
+                        }
+                        aacEldReconnectPending = false
+                        clearPodsState(p1.getBooleanExtra("initialization_failed", false))
                     }
                 }
             }
@@ -291,8 +313,17 @@ fun MainUI() {
             },
             aacEld = aacEld.value,
             onAacEldChange = { next ->
-                aacEld.value = next
-                AacEldPrefs.save(next)
+                val previous = aacEld.value
+                if (!AacEldPrefs.save(next)) {
+                    Toast.makeText(context, R.string.setting_write_failed, Toast.LENGTH_LONG).show()
+                } else {
+                    aacEld.value = next
+                    // 属性是 A2DP 协商时读的，不重新协商耳机就一直用旧编码。
+                    if (previous.enabled != next.enabled || previous.vbr != next.vbr) {
+                        HyperPodsBroadcasts.send(context, Intent(HyperPodsAction.ACTION_PODS_RECONNECT),
+                            HyperPodsBroadcasts.BLUETOOTH)
+                    }
+                }
             },
             autoSwitchToSpeaker = autoSwitchToSpeaker.value,
             onAutoSwitchToSpeakerChange = {

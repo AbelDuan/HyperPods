@@ -98,6 +98,10 @@ object L2CAPController {
     private var caseProbeAudioSession: Long? = null
     private var connectionState = "disconnected"
     private var audioConnectionState = -1
+    // AAC-ELD 改属性后要断开重连 A2DP：job 负责这次重连，标记告诉界面
+    // 这次断开是我们自己发起的，别把详情页收起来。
+    private var aacEldReconnectJob: Job? = null
+    @Volatile private var aacEldReconnectActive = false
     private var localControlClose: Pair<BluetoothSocket, String>? = null
     private var initialStatusRetries = 0
     private var lastStatusFailure = ""
@@ -416,6 +420,10 @@ object L2CAPController {
                 // Keep the detail page and manual-recovery action accessible.
                 sendConnectedStatus()
                 sendDiagnostics(force = true)
+            }
+            HyperPodsAction.ACTION_PODS_RECONNECT -> {
+                // AAC-ELD 的属性只在 A2DP 协商时读一次，改完必须重新协商一次。
+                reconnectHeadset()
             }
             HyperPodsAction.ACTION_PODS_STATUS_RETRY -> {
                 recoveryProbePending = false
@@ -1408,6 +1416,7 @@ object L2CAPController {
             this.addAction(HyperPodsAction.ACTION_PODS_SETTINGS_CHANGED)
             this.addAction(HyperPodsAction.ACTION_PODS_RENAME)
             this.addAction(HyperPodsAction.ACTION_PODS_STATUS_RETRY)
+            this.addAction(HyperPodsAction.ACTION_PODS_RECONNECT)
             this.addAction(HyperPodsAction.ACTION_PODS_DIAGNOSTICS_REQUEST)
             this.addAction(HyperPodsAction.ACTION_HEAD_TRACKING_COMMAND)
             this.addAction(TelephonyManager.ACTION_PHONE_STATE_CHANGED)
@@ -1984,6 +1993,56 @@ object L2CAPController {
         }.onFailure { Log.w(TAG, "Unable to report A2DP state") }
     }
 
+    /**
+     * 断开再连一次 A2DP。
+     *
+     * AAC-ELD 的开关和编码参数在 setCodecConfig（A2DP 协商）时读一次，
+     * 属性改完不重新协商的话耳机一直用旧配置，只能等它自己断开。
+     * 这里主动断一次再连回来：断开时 HeadsetStateDispatcher 会走
+     * disconnectedPod 清场，连回来它会重新 connectPod，控制通道不用额外处理。
+     *
+     * mContext 就是 A2dpService 本身（HeadsetStateDispatcher 传进来的就是它），
+     * 直接调它的 connect/disconnect 等于走系统自己的路径，不用再 getProfileProxy。
+     */
+    private fun reconnectHeadset() {
+        val service = mContext ?: return
+        if (!::mDevice.isInitialized) return
+        if (aacEldReconnectJob?.isActive == true) return
+        val device = mDevice
+        aacEldReconnectActive = true
+        recordEvent("reconnect", "aaceld", context = service)
+        aacEldReconnectJob = CoroutineScope(Dispatchers.Default).launch {
+            try {
+                if (a2dpState(service, device) == BluetoothProfile.STATE_CONNECTED) {
+                    XposedHelpers.callMethod(service, "disconnect", device)
+                    awaitA2dpState(service, device, BluetoothProfile.STATE_DISCONNECTED, 4000)
+                }
+                XposedHelpers.callMethod(service, "connect", device)
+                val restored = awaitA2dpState(service, device, BluetoothProfile.STATE_CONNECTED, 10000)
+                recordEvent("reconnect", if (restored) "restored" else "timeout", context = service)
+            } catch (t: Throwable) {
+                Log.w(TAG, "A2DP reconnect failed", t)
+                recordEvent("reconnect", "failed", context = service)
+            } finally {
+                aacEldReconnectActive = false
+            }
+        }
+    }
+
+    private fun a2dpState(service: Context, device: BluetoothDevice): Int =
+        XposedHelpers.callMethod(service, "getConnectionState", device) as Int
+
+    private suspend fun awaitA2dpState(
+        service: Context, device: BluetoothDevice, target: Int, timeoutMs: Long,
+    ): Boolean {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (a2dpState(service, device) == target) return true
+            delay(150)
+        }
+        return a2dpState(service, device) == target
+    }
+
     @Synchronized
     fun disconnectedPod(context: Context, device: BluetoothDevice) {
         if (::mDevice.isInitialized && device != mDevice) return
@@ -2018,6 +2077,8 @@ object L2CAPController {
             cancelPodsNotificationByMiuiBt(it, device)
             Intent(HyperPodsAction.ACTION_PODS_DISCONNECTED).apply {
                 putExtra("initialization_failed", lastStatusFailure.isNotEmpty())
+                // 自己断开去重连的一次，界面别把详情页收起来。
+                putExtra("reconnect", aacEldReconnectActive)
                 HyperPodsBroadcasts.send(it, this)
             }
             runCatching { it.unregisterReceiver(broadcastReceiver) }

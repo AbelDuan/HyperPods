@@ -39,6 +39,8 @@ object HyperPodsAction {
     const val ACTION_MODULE_STATUS = PREFIX + "module_status"
     const val ACTION_PODS_DIAGNOSTICS_REQUEST = PREFIX + "diagnostics_request"
     const val ACTION_PODS_STATUS_RETRY = PREFIX + "status_retry"
+    /** App -> 蓝牙栈：断开再连一次 A2DP，让编码器按新属性重新协商（AAC-ELD 开关用）。 */
+    const val ACTION_PODS_RECONNECT = PREFIX + "pod_reconnect"
     const val ACTION_HEAD_TRACKING_COMMAND = PREFIX + "head_tracking_command"
     const val ACTION_HEAD_TRACKING_SAMPLE = PREFIX + "head_tracking_sample"
     const val ACTION_PODS_STATUS_CHANGED = PREFIX + "pods_status_changed"

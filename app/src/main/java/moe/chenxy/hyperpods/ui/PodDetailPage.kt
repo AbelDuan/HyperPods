@@ -276,9 +276,10 @@ fun PodDetailPage(
                             MinimalToggle(stringResource(R.string.fidelity_detection), stringResource(R.string.minimal_detection_summary),
                                 earDetectionEnable, onCheckedChange = onEarDetectionChanged)
                             FidelityDivider()
-                            // AAC-ELD：编码器在 KSU 模块里，这三项直接写系统属性
+                            // AAC-ELD：编码器在 KSU 模块里，这三项直接写系统属性，
+                            // 开关变了会自动断连耳机重连一次来重新协商编码。
                             MinimalToggle("AAC-ELD 高解析音频",
-                                "AirPods 走 Apple 的低延迟编码，音质和延迟都优于普通 AAC。改动需重连耳机生效。",
+                                "AirPods 走 Apple 的低延迟编码，音质和延迟都优于普通 AAC。切换后会自动重连耳机生效。",
                                 aacEld.enabled,
                                 onCheckedChange = { onAacEldChange(aacEld.copy(enabled = it)) })
                             if (aacEld.enabled) {
