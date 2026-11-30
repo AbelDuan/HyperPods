@@ -1,5 +1,6 @@
 package moe.dsh.hpb;
 
+import android.annotation.SuppressLint;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.bluetooth.BluetoothDevice;
@@ -484,7 +485,7 @@ public final class BridgeEntry {
             if (ctx == null) {
                 return null;
             }
-            SharedPreferences sp = ctx.getSharedPreferences(SP_AIRPODS, 4);
+            SharedPreferences sp = ctx.getSharedPreferences(SP_AIRPODS, Context.MODE_PRIVATE);
             for (Map.Entry<String, ?> e : sp.getAll().entrySet()) {
                 String key = e.getKey();
                 if (!key.endsWith("-model")) {
@@ -507,7 +508,7 @@ public final class BridgeEntry {
             if (ctx == null || address == null) {
                 return;
             }
-            SharedPreferences sp = ctx.getSharedPreferences(SP_AIRPODS, 4);
+            SharedPreferences sp = ctx.getSharedPreferences(SP_AIRPODS, Context.MODE_PRIVATE);
             String key = address + suffix;
             if (value.equals(sp.getString(key, ""))) {
                 return;
@@ -597,6 +598,8 @@ public final class BridgeEntry {
         return cs == null ? "" : cs.toString();
     }
 
+    // 模块注入的是系统蓝牙进程，BLUETOOTH_CONNECT 由进程身份提供，不用运行时申请。
+    @SuppressLint("MissingPermission")
     private static boolean isAirPods(BluetoothDevice dev) {
         if (dev == null) {
             return false;
@@ -1057,11 +1060,7 @@ public final class BridgeEntry {
                 }
             };
             android.content.IntentFilter f = new android.content.IntentFilter(ACTION_SYSTEM_SYNC);
-            if (android.os.Build.VERSION.SDK_INT >= 33) {
-                ctx.registerReceiver(r, f, Context.RECEIVER_EXPORTED);
-            } else {
-                ctx.registerReceiver(r, f);
-            }
+            ctx.registerReceiver(r, f, Context.RECEIVER_EXPORTED);
             systemSyncReceiver = r;
             log("system sync receiver installed");
         } catch (Throwable t) {
@@ -1093,11 +1092,7 @@ public final class BridgeEntry {
                 }
             };
             android.content.IntentFilter f = new android.content.IntentFilter(ACTION_AAC_ELD_SETTINGS);
-            if (android.os.Build.VERSION.SDK_INT >= 33) {
-                ctx.registerReceiver(r, f, Context.RECEIVER_EXPORTED);
-            } else {
-                ctx.registerReceiver(r, f);
-            }
+            ctx.registerReceiver(r, f, Context.RECEIVER_EXPORTED);
             aacEldSettingsReceiver = r;
             log("aaceld settings receiver installed");
         } catch (Throwable t) {
@@ -1195,10 +1190,7 @@ public final class BridgeEntry {
                         log("receiver anc failed: " + t);
                     }
                 }
-            }, new android.content.IntentFilter(ACTION_SET_ANC),
-                    android.os.Build.VERSION.SDK_INT >= 33
-                            ? 2 /* Context.RECEIVER_EXPORTED */
-                            : 0);
+            }, new android.content.IntentFilter(ACTION_SET_ANC), Context.RECEIVER_EXPORTED);
             log("anc write receiver installed");
         } catch (Throwable t) {
             log("install receiver failed: " + t);
