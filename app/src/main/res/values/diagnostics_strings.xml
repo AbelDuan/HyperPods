@@ -54,6 +54,7 @@
     <string name="diagnostics_status">Waiting for complete headset status</string>
     <string name="diagnostics_no_session">No active control session</string>
     <string name="diagnostics_connecting">Connecting</string>
+    <string name="diagnostics_reconnecting">Reconnecting headset</string>
     <string name="diagnostics_failed">Connection failed</string>
     <string name="diagnostics_packets">Protocol packets received</string>
     <string name="diagnostics_last_packet">Last protocol packet</string>

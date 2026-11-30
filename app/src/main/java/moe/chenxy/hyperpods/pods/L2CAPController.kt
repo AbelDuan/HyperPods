@@ -2010,7 +2010,7 @@ object L2CAPController {
         if (aacEldReconnectJob?.isActive == true) return
         val device = mDevice
         aacEldReconnectActive = true
-        recordEvent("reconnect", "aaceld", context = service)
+        recordEvent("connection", "reconnecting", context = service)
         aacEldReconnectJob = CoroutineScope(Dispatchers.Default).launch {
             try {
                 if (a2dpState(service, device) == BluetoothProfile.STATE_CONNECTED) {
@@ -2019,10 +2019,9 @@ object L2CAPController {
                 }
                 XposedHelpers.callMethod(service, "connect", device)
                 val restored = awaitA2dpState(service, device, BluetoothProfile.STATE_CONNECTED, 10000)
-                recordEvent("reconnect", if (restored) "restored" else "timeout", context = service)
+                if (!restored) Log.w(TAG, "A2DP did not reconnect in time")
             } catch (t: Throwable) {
                 Log.w(TAG, "A2DP reconnect failed", t)
-                recordEvent("reconnect", "failed", context = service)
             } finally {
                 aacEldReconnectActive = false
             }

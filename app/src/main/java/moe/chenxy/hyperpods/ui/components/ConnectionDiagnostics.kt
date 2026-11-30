@@ -254,6 +254,7 @@ fun ConnectionDiagnostics(snapshot: Bundle?, showLogs: Boolean = false, onOpenLo
 private fun eventSummary(event: DiagnosticEvents.Event): String = when (event.kind) {
     "connection" -> stringResource(R.string.diagnostics_connection) + ": " + stringResource(when (event.detail) {
         "connecting" -> R.string.diagnostics_connecting
+        "reconnecting" -> R.string.diagnostics_reconnecting
         "connected" -> R.string.dashboard_connected
         "ready" -> R.string.diagnostics_ready
         "failed" -> R.string.diagnostics_failed

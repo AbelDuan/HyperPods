@@ -12,7 +12,7 @@ object DiagnosticEvents {
     fun create(at: Long, kind: String?, detail: String?, setting: String? = ""): Event? {
         if (at <= 0 || kind == null || detail == null) return null
         val valid = when (kind) {
-            "connection" -> detail in setOf("connecting", "connected", "ready", "failed", "disconnected")
+            "connection" -> detail in setOf("connecting", "connected", "ready", "failed", "disconnected", "reconnecting")
             "audio" -> detail.matches(Regex("[0-3],[0-3]")) && detail[0] != detail[2]
             "retry" -> detail in setOf("1", "2", "3")
             "sync" -> detail in setOf("HANDSHAKE", "FEATURES", "STATUS", "request", "case_probe", "frame_probe")

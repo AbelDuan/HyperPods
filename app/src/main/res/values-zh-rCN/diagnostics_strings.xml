@@ -54,6 +54,7 @@
     <string name="diagnostics_status">等待完整耳机状态</string>
     <string name="diagnostics_no_session">没有耳机控制连接</string>
     <string name="diagnostics_connecting">连接中</string>
+    <string name="diagnostics_reconnecting">正在重连耳机</string>
     <string name="diagnostics_failed">连接失败</string>
     <string name="diagnostics_packets">已收到协议包</string>
     <string name="diagnostics_last_packet">最近一次协议回包</string>
