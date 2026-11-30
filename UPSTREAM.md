@@ -214,6 +214,26 @@ stats: 33.3 pkt/s, 178 kbps, encode 153 us/frame (1.53% of a core)
 只有先启动的那个拿到注入。必须**只勾 `com.android.bluetooth`**，
 否则栈进程永远拿不到 hook（表现为 aaceld 日志一条都没有）。
 
+### 7.1 切换开关后自动重连
+
+`persist.bluetooth.aaceld.enabled` 只在 `setCodecConfig`（A2DP 协商）时读一次，
+改完属性不重新协商，耳机就一直在用旧编码，以前要手动断开重连才生效。
+现在 App 写完属性会发 `io.github.mo_setian.hyperpods.action.pod_reconnect`：
+
+```
+App（写属性） → 广播 → com.android.bluetooth 的 L2CAPController
+  → A2dpService.disconnect(device) → 等 STATE_DISCONNECTED
+  → A2dpService.connect(device)    → 等 STATE_CONNECTED
+```
+
+断开走原有的 `disconnectedPod`、连回来走 `connectPod`，控制通道不用另外处理。
+这条广播触发的断开带 `reconnect=true`，界面收到后留在详情页等耳机回来，
+不会闪回等待页；12 秒等不到只摘掉标记，真断开仍由普通 DISCONNECTED 收场。
+
+诊断时间线会记一条 `connection: reconnecting`。实测时间线：
+12.4s 断开 → 14.4s 连回来（`setCodecConfig accepted AAC-ELD 48 kHz stereo
+256 kbps VBR`）→ 15.3s 控制通道 ready。
+
 ## 8. 已知边界
 
 **控制面板压不过安全中心浮窗**。这是框架限制，不是 bug：
