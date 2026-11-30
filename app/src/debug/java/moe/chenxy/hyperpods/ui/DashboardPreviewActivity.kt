@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import moe.chenxy.hyperpods.pods.EarDetectionStatus
 import moe.chenxy.hyperpods.pods.NoiseControlMode
 import moe.chenxy.hyperpods.utils.AACPManager
+import moe.chenxy.hyperpods.utils.AacEldPrefs
 import moe.chenxy.hyperpods.utils.PodsSettings
 import moe.chenxy.hyperpods.utils.AirPodsModels
 import moe.chenxy.hyperpods.utils.CustomEq
@@ -51,6 +52,7 @@ class DashboardPreviewActivity : ComponentActivity() {
                 var personalized by remember { mutableStateOf(intent.getBooleanExtra("personalized", false)) }
                 var conversation by remember { mutableStateOf(false) }
                 var detection by remember { mutableStateOf(true) }
+                var aacEld by remember { mutableStateOf(AacEldPrefs.State()) }
                 var headGestures by remember { mutableStateOf(false) }
                 var sleepDetection by remember { mutableStateOf(false) }
                 var speaker by remember { mutableStateOf(false) }
@@ -84,6 +86,7 @@ class DashboardPreviewActivity : ComponentActivity() {
                                 if (inCase) EarDetectionStatus.IN_CASE else EarDetectionStatus.IN_EAR,
                                 if (inCase) EarDetectionStatus.IN_CASE else EarDetectionStatus.IN_EAR),
                             earDetectionEnable = detection, onEarDetectionChanged = { detection = it },
+                            aacEld = aacEld, onAacEldChange = { aacEld = it },
                             headGestures = headGestures, onHeadGesturesChange = { headGestures = it },
                             diagnostics = Bundle().apply {
                                 putString("head_gestures", if (headGestures) "waiting" else "disabled")
