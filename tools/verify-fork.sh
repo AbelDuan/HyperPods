@@ -62,6 +62,10 @@ else
 fi
 check "AAC-ELD 开关在耳机详情页" app/src/main/java/moe/chenxy/hyperpods/ui/PodDetailPage.kt "AAC-ELD"
 check "开关写属性" app/src/main/java/moe/chenxy/hyperpods/utils/AacEldPrefs.kt "persist.bluetooth.aaceld.enabled"
+# 属性只在 A2DP 协商时读，切换开关后必须重新协商一次
+check "切换后自动重连（广播）" app/src/main/java/moe/chenxy/hyperpods/utils/data/HyperPodsAction.kt "ACTION_PODS_RECONNECT"
+check "蓝牙栈断开重连 A2DP" app/src/main/java/moe/chenxy/hyperpods/pods/L2CAPController.kt "reconnectHeadset"
+check "重连时界面不跳" app/src/main/java/moe/chenxy/hyperpods/ui/MainUI.kt 'getBooleanExtra("reconnect"' 
 # Android 17 上 LSPosed 的硬门槛，写成 36 会静默跳过整个模块
 check "targetSdk 37" app/build.gradle.kts "targetSdk = 37"
 check "minSdk 35" app/build.gradle.kts "minSdk = 35"
