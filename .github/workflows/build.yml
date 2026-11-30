@@ -53,7 +53,12 @@ jobs:
           echo "available=true" >> "$GITHUB_OUTPUT"
 
       - name: Run unit tests and Android lint
-        run: ./gradlew :app:testDebugUnitTest :app:lintDebug
+        run: |
+          ./gradlew :app:testDebugUnitTest :app:lintDebug || {
+            echo "===== lint errors ====="
+            grep -E "Error:" app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt || true
+            exit 1
+          }
 
       - name: Check native scan boundaries
         run: bash app/src/test/cpp/run_tests.sh
