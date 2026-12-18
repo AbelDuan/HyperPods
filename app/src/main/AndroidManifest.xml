@@ -44,7 +44,7 @@
         </activity-alias>
         <!-- Only the verified Bluetooth UID may store a fixed-field failure report. -->
         <receiver android:name="moe.chenxy.hyperpods.utils.DiagnosticsHistory" android:exported="true" />
-        <!-- The provider verifies the Bluetooth UID and returns only fixed app-policy fields. -->
+        <!-- The provider verifies the Bluetooth UID; it reads policy and applies only the fixed ear-detection field. -->
         <provider android:name="moe.chenxy.hyperpods.utils.AppPreferencesProvider"
             android:authorities="${applicationId}.preferences"
             android:exported="true" />

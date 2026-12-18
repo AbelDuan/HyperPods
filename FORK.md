@@ -71,6 +71,20 @@ hpb_battery_bridge       电量写入
 
 签名和已安装的官方 HyperPods 不同，覆盖安装即可（本机允许跨签名覆盖、保数据）。
 
+## HyperOS 4 系统桥接的落点（2026-12-18）
+
+- 通知中心「融合设备中心」属于 `com.milink.service`，降噪请求经
+  `headsetdata.provider` 的 `airpodsRepository/send_command` 到 `com.xiaomi.bluetooth`。
+  桥接挂 `AirRepository.handleCall(Context, method, arg, Bundle)`（稳定类名），
+  拦截 `extra_key=air_anc` 后转发 `anc_select`，不再依赖会改名的 `a2.a` / `z1.a`；
+  官方 AACP 建连入口当前是 `z1.b.b(BluetoothDevice, int)`（旧 `a2.b`）。
+- 融合设备中心在 `headsetdata.provider/airpodsRepository` 上观察带
+  `?<key>=<value>&address=<mac>` 的 URI；ANC 状态回调依赖该 URI。`AirPodsHeadsetStrategy`
+  还观察 `headsetdata.provider/airpodsstate`。HyperPods 推状态后必须同时 notify 这两个真实 URI，
+  原来 notify 的 settingsprovider / whitelistprovider / mihome.provider 不会驱动融合设备中心。
+- 设置页的 `AncController.setAncForUser` 仍在 `com.android.settings` 单独拦截，所以设置页
+  能同步而融合设备中心失效，两者不是同一条链路。
+
 ## 编码对照（踩过的坑，改前必看）
 
 官方 `AncController` 里有两套编码，方向相反，混用会让降噪和关闭互换：
@@ -93,16 +107,18 @@ hpb_battery_bridge       电量写入
 | 位置 | 键 | 值 |
 |---|---|---|
 | 系统 SP | `AirpodsModel["<mac>-local_ear_detection"]` | `01` 开 / `02` 关 |
-| HyperPods 模块侧 | `files/app_settings.json` 的 `ear_detection` | boolean |
-| HyperPods App 侧 | 同上，但**独立进程独立文件** | boolean |
+| HyperPods App | `files/app_settings.json` 的 `ear_detection` | boolean（唯一权威） |
+| HyperPods 模块侧 | 内存里的 `AppPreferences.Snapshot` | 由 App publish 同步 |
 
-链路里两个坑：
+系统设置页改开关时，`com.android.settings` 发 `ACTION_EAR_DETECTION_SWITCH_CHANGED` 给
+`com.android.bluetooth`；蓝牙进程不能自己写 App 的私有文件（它自己的 filesDir 不是 App 的），
+所以只通过 `AppPreferencesProvider` 的 `set_ear_detection` 请求 App 把 `ear_detection`
+落盘。App 保存后 `publish` 快照回蓝牙进程，蓝牙进程经 `ACTION_APP_SETTINGS_CHANGED`
+更新 `earDetection` 并 `pushStateToSystem()`。HyperPods App 改开关走同一条 publish 链路。
 
-1. `L2CAPController.onReceive` 开头按来源做 `isTrusted` 校验，默认只认自己的包名，
-   `com.android.settings` 发来的广播会被整个丢掉 → `ACTION_EAR_DETECTION_SWITCH_CHANGED` 单独放行；
-2. `updateFeatureToggle` 每次都从 `AppPreferences`（filesDir 的 JSON）重读快照，
-   只改内存变量会被下次刷新覆盖 → 收到广播必须先 `AppPreferences.save()` + `publish()`；
-   `publish` 要同时发给蓝牙进程和 App 进程，`MainUI` 才能刷新界面。
+之前蓝牙进程用 `AppPreferences.read/save(ctx2)` 读写自己的 `app_settings.json` 副本，
+和 App 的文件不一致；再打开 App 时 `MainUI` 会把 App 的旧快照 publish 回来，系统刚改的
+佩戴检测就被覆盖了（2026-12-18 日志 10:23:46 false → 10:23:53 true）。
 
 ## 超级岛与通知栏
 

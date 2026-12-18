@@ -3,6 +3,7 @@ package moe.chenxy.hyperpods.utils
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.os.Bundle
 import android.system.Os
 import android.util.AtomicFile
 import android.util.Log
@@ -17,7 +18,10 @@ import java.io.IOException
 object AppPreferences {
     const val AUTHORITY = BuildConfig.APPLICATION_ID + ".preferences"
     const val READ = "read"
+    const val SET_EAR_DETECTION = "set_ear_detection"
     const val EXTRA = "app_settings"
+    const val EXTRA_EAR_DETECTION = "ear_detection"
+    const val EXTRA_APPLIED = "applied"
     private const val FILE = "app_settings.json"
     private const val PRIVATE_MARKER = "hyperpods_private_migration"
     private var legacySecuredDir: File? = null
@@ -118,6 +122,24 @@ object AppPreferences {
             store.failWrite(output)
             false
         }
+    }
+
+    /**
+     * 系统设置页改了「佩戴检测」：蓝牙进程不持有权威策略文件，只向 App 的 provider
+     * 请求把 earDetection 这一个固定字段落盘。provider 保存后会 publish 快照，
+     * 蓝牙进程再经 ACTION_APP_SETTINGS_CHANGED 更新内存并推回系统，避免两份
+     * app_settings.json 各改各的、下次打开 App 时被旧快照覆盖。
+     */
+    fun requestEarDetection(context: Context, enabled: Boolean) {
+        Thread({
+            try {
+                context.contentResolver.call(AUTHORITY, SET_EAR_DETECTION, null, Bundle().apply {
+                    putBoolean(EXTRA_EAR_DETECTION, enabled)
+                })
+            } catch (t: Exception) {
+                Log.w("HyperPods-Preferences", "Unable to request ear detection change", t)
+            }
+        }, "HyperPods-ear-detection").apply { isDaemon = true }.start()
     }
 
     /** Only the provider can read the app's file; the Bluetooth process receives a fixed snapshot. */

@@ -216,7 +216,9 @@ public final class BridgeEntry {
     /** 官方 AACP 建连入口：a2.b.b(BluetoothDevice, int) */
     private static void hookOfficialAacp(ClassLoader cl) {
         try {
-            XposedHelpers.findAndHookMethod(XposedHelpers.findClass("a2.b", cl),
+            // HyperOS 4 当前 BluetoothExtension：原来的 a2.b 已改名 z1.b（DevicesTransportHandler），
+            // 入口方法仍是 b(BluetoothDevice, int)。
+            XposedHelpers.findAndHookMethod(XposedHelpers.findClass("z1.b", cl),
                     "b", BluetoothDevice.class, int.class, new XC_MethodHook() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam param) {
@@ -230,9 +232,9 @@ public final class BridgeEntry {
                             param.setResult(null);
                         }
                     });
-            log("hook a2.b.b ok");
+            log("hook z1.b.b ok");
         } catch (Throwable t) {
-            log("hook a2.b.b failed: " + t);
+            log("hook z1.b.b failed: " + t);
         }
     }
 
@@ -250,35 +252,57 @@ public final class BridgeEntry {
         }
     }
 
-    /** 官方降噪命令：a2.a.r(BluetoothDevice, key, value) */
+    /**
+     * 通知中心「融合设备中心」(com.milink.service) 的降噪控制统一走
+     * headsetdata.provider 的 airpodsRepository/send_command。
+     * 这里挂稳定的 AirRepository.handleCall(Context, method, arg, Bundle)，
+     * 不再依赖会随 ROM 改名的 z1.a / a2.a：
+     *   send_command + extra_key=air_anc → 转发 HyperPods，拦掉官方 AACP 发送。
+     * （设置页的 AncController.setAncForUser 在 com.android.settings 里单独处理。）
+     */
     private static void hookAncCommand(ClassLoader cl) {
         try {
-            XposedHelpers.findAndHookMethod(XposedHelpers.findClass("a2.a", cl),
-                    "r", BluetoothDevice.class, String.class, String.class, new XC_MethodHook() {
+            XposedHelpers.findAndHookMethod(
+                    XposedHelpers.findClass(
+                            "com.android.bluetooth.ble.app.headset.miuibluetoothprovider.AirRepository", cl),
+                    "handleCall", Context.class, String.class, String.class, Bundle.class,
+                    new XC_MethodHook() {
                         @Override
                         protected void beforeHookedMethod(MethodHookParam param) {
                             try {
-                                String key = (String) param.args[1];
-                                String value = (String) param.args[2];
-                                BluetoothDevice dev = (BluetoothDevice) param.args[0];
-                                if (!"air_anc".equals(key) || dev == null) {
+                                if (!"airpodsRepository".equals(param.args[1])
+                                        || !"send_command".equals(param.args[2])
+                                        || !(param.args[3] instanceof Bundle)) {
                                     return;
                                 }
-                                int status = ancStatus(value);
-                                log("official anc " + value + " -> hyperpods " + status);
-                                if (flag(GLOBAL_ANC) && status > 0) {
-                                    sendAncSelect(status);
-                                    writeKey(dev.getAddress(), "-air_anc", value);
-                                    param.setResult(0);
+                                Bundle in = (Bundle) param.args[3];
+                                String key = in.getString("extra_key");
+                                if (!"air_anc".equals(key)) {
+                                    return;
                                 }
+                                BluetoothDevice dev = in.getParcelable("android.bluetooth.device.extra.DEVICE");
+                                String value = in.getString("extra_value");
+                                int status = ancStatus(value);
+                                if (!isAirPods(dev) || !flag(GLOBAL_ANC) || status <= 0) {
+                                    return;
+                                }
+                                log("official anc " + value + " -> hyperpods " + status);
+                                // AirRepository.sendCommand 本来会先落盘再发 AACP；跳过后在这里补上，
+                                // 并通知 headsetdata.provider，融合设备中心的观察者才会刷新。
+                                sendAncSelect(status);
+                                writeKey(dev.getAddress(), "-air_anc", value);
+                                notifyAirpodsRepository(dev.getAddress(), "air_anc", value);
+                                Bundle result = new Bundle(in);
+                                result.putInt("extra_command_state", 1);
+                                param.setResult(result);
                             } catch (Throwable t) {
                                 log("anc bridge failed: " + t);
                             }
                         }
                     });
-            log("hook a2.a.r ok");
+            log("hook AirRepository.handleCall ok");
         } catch (Throwable t) {
-            log("hook a2.a.r failed: " + t);
+            log("hook AirRepository.handleCall failed: " + t);
         }
     }
 
@@ -502,21 +526,23 @@ public final class BridgeEntry {
         return null;
     }
 
-    private static void writeKey(String address, String suffix, String value) {
+    private static boolean writeKey(String address, String suffix, String value) {
         try {
             Context ctx = context();
             if (ctx == null || address == null) {
-                return;
+                return false;
             }
             SharedPreferences sp = ctx.getSharedPreferences(SP_AIRPODS, Context.MODE_PRIVATE);
             String key = address + suffix;
             if (value.equals(sp.getString(key, ""))) {
-                return;
+                return false;
             }
             sp.edit().putString(key, value).apply();
             log("write " + suffix + " <- " + value);
+            return true;
         } catch (Throwable t) {
             log("writeKey failed: " + t);
+            return false;
         }
     }
 
@@ -1132,13 +1158,17 @@ public final class BridgeEntry {
 
         // ANC 只在有效值时才覆盖，避免 0（未知）把界面刷成空
         if (anc >= 1 && anc <= 4) {
-            writeKey(mac, "-air_anc", String.format(Locale.US, "%02d", anc));
+            String ancCode = String.format(Locale.US, "%02d", anc);
+            if (writeKey(mac, "-air_anc", ancCode)) {
+                // 融合设备中心(com.milink.service)在 airpodsRepository 上观察 air_anc 变化。
+                notifyAirpodsRepository(mac, "air_anc", ancCode);
+            }
         }
         // -state：左|右|盒|佩戴位|充电位|0|0|0
         int wearBits = (lin ? 0 : 1) | (rin ? 0 : 2);
         int chargeBits = (lc ? 1 : 0) | (rc ? 2 : 0) | (bc ? 4 : 0);
         String state = left + "|" + right + "|" + box + "|" + wearBits + "|" + chargeBits + "|0|0|0";
-        writeKey(mac, "-state", state);
+        boolean stateChanged = writeKey(mac, "-state", state);
         String battery = String.format(Locale.US, "%02d%02d%02d%02d%02d%02d%02d",
                 left < 0 ? 0 : left, lc ? 1 : 2,
                 right < 0 ? 0 : right, rc ? 1 : 2,
@@ -1146,7 +1176,8 @@ public final class BridgeEntry {
         writeKey(mac, "-air_battery", battery);
         // 系统设置页的「佩戴检测」读 local_ear_detection：01=开 02=关
         boolean earOn = i.getBooleanExtra("ear_detection", true);
-        writeKey(mac, "-local_ear_detection", earOn ? "01" : "02");
+        String earCode = earOn ? "01" : "02";
+        boolean earChanged = writeKey(mac, "-local_ear_detection", earCode);
         log("hyperpods reports ear_detection=" + earOn);
         // checkAncAccess 只认两位：00=没戴(弹提示) 01=戴着 02=直接放行。
         // 之前写的是四位的 0101，匹配不上任何分支就落到 return false，"请佩戴耳机"就是这么来的。
@@ -1158,7 +1189,19 @@ public final class BridgeEntry {
         // 之前写的 0101 就是"两只都在盒"，所以永远提示。
         String leftWear = lin ? "01" : "00";
         String rightWear = rin ? "01" : "00";
-        writeKey(mac, "-air_wear_state", leftWear + rightWear);
+        String wearCode = leftWear + rightWear;
+        boolean wearChanged = writeKey(mac, "-air_wear_state", wearCode);
+        if (earChanged) {
+            // 设置页的 WearDetectionController 也经 headsetdata.provider 读取开关状态。
+            notifyAirpodsRepository(mac, "local_ear_detection", earCode);
+        }
+        if (wearChanged) {
+            notifyAirpodsRepository(mac, "air_wear_state", wearCode);
+        }
+        if (stateChanged) {
+            // 融合设备中心的 AirPodsHeadsetStrategy 观察 /airpodsstate，变化后重新 getAirpodsState。
+            notifyAirpodsState();
+        }
         log("sync state anc=" + anc + " " + state + " battery=" + battery);
         notifyAirpodsRepository();
     }
@@ -1185,6 +1228,7 @@ public final class BridgeEntry {
                         }
                         writeKey(addr, "-air_anc", code);
                         log("air_anc <- " + code + " @" + addr);
+                        notifyAirpodsRepository(addr, "air_anc", code);
                         notifyAirpodsRepository();
                     } catch (Throwable t) {
                         log("receiver anc failed: " + t);
@@ -1219,13 +1263,57 @@ public final class BridgeEntry {
         }
     }
 
+    /**
+     * 通知 headsetdata.provider 上真正被系统 UI 观察的 URI。
+     * AirRepository.handleNotifyStateChanged 发的就是这个 URI：
+     *   content://com.android.bluetooth.ble.app.headsetdata.provider/airpodsRepository
+     *       ?<key>=<value>&address=<mac>
+     * 融合设备中心的 MxBluetoothManager.ContentObserverManager 靠它分发 onAncStateChangedForAir。
+     */
+    private static void notifyAirpodsRepository(String address, String key, String value) {
+        Context ctx = context();
+        if (ctx == null || address == null || key == null || value == null) {
+            return;
+        }
+        try {
+            android.net.Uri uri = new android.net.Uri.Builder()
+                    .scheme("content")
+                    .authority("com.android.bluetooth.ble.app.headsetdata.provider")
+                    .appendPath("airpodsRepository")
+                    .appendQueryParameter(key, value)
+                    .appendQueryParameter("address", address)
+                    .build();
+            ctx.getContentResolver().notifyChange(uri, null, false);
+            log("notify airpodsRepository " + key + "=" + value + " @" + address);
+        } catch (Throwable t) {
+            log("notify airpodsRepository " + key + " failed: " + t);
+        }
+    }
+
+    /** 融合设备中心的 AirPodsHeadsetStrategy 观察的是 /airpodsstate，而不是 /airpodsRepository。 */
+    private static void notifyAirpodsState() {
+        Context ctx = context();
+        if (ctx == null) {
+            return;
+        }
+        try {
+            ctx.getContentResolver().notifyChange(
+                    android.net.Uri.parse("content://com.android.bluetooth.ble.app.headsetdata.provider/airpodsstate"),
+                    null, false);
+            log("notify airpodsstate");
+        } catch (Throwable t) {
+            log("notify airpodsstate failed: " + t);
+        }
+    }
+
+    /**
+     * 旧版系统 UI / 设置页还会观察这三个 authority，继续保留它们的通知。
+     */
     private static void notifyAirpodsRepository() {
         Context ctx = context();
         if (ctx == null) {
             return;
         }
-        // 官方真实 authority：settingsprovider / whitelistprovider / mihome.provider
-        // （headsetdata.provider 是猜的，实测不存在）
         String[] authorities = {
                 "com.android.bluetooth.ble.settingsprovider",
                 "com.android.bluetooth.ble.whitelistprovider",
@@ -1241,7 +1329,6 @@ public final class BridgeEntry {
             }
         }
     }
-
 
     /**
      * 让选中图标跟手。AncController 没有 updateView（那是早先猜的），

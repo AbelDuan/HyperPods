@@ -134,7 +134,10 @@ fun MainUI() {
     DisposableEffect(context) {
         val broadcastReceiver = object : BroadcastReceiver() {
             override fun onReceive(p0: Context?, p1: Intent?) {
-                if (!HyperPodsBroadcasts.isTrusted(context, this, HyperPodsBroadcasts.BLUETOOTH)) return
+                // 模块侧（蓝牙进程）和 App provider 都会发布策略快照；
+                // 后者与 UI 同 UID，只放行蓝牙与自身，外部应用仍进不来。
+                if (!HyperPodsBroadcasts.isTrusted(
+                        context, this, HyperPodsBroadcasts.BLUETOOTH, context.packageName)) return
                 when (p1?.action) {
                     HyperPodsAction.ACTION_PODS_DIAGNOSTICS -> {
                         diagnostics = p1.getBundleExtra("diagnostics")

@@ -270,20 +270,12 @@ object L2CAPController {
                 }
                 return
             }
-            // 佩戴检测开关由系统设置页转发过来。它只是同步一个本地开关，
-            // 不改耳机也不碰敏感数据，信任校验在这里反而会因 getPackageUid 取值
-            // 拿不准而把广播整个丢掉，所以这条 action 直接放行。
+            // 佩戴检测开关由系统设置页转发过来。App 进程是策略文件的唯一权威，
+            // 蓝牙进程只请求 provider 改 earDetection 这一个固定字段；provider
+            // 保存并 publish 后，本进程经 ACTION_APP_SETTINGS_CHANGED 应用新快照。
             if (intent.action == HyperPodsAction.ACTION_EAR_DETECTION_SWITCH_CHANGED) {
-                // 系统设置页改了开关：除了更新内存，还要落盘到 AppPreferences，
-                // 否则 updateFeatureToggle 下次从 JSON 重读会把开关覆盖回去。
                 val on = intent.getBooleanExtra("ear_detection", true)
-                val ctx2 = mContext
-                if (ctx2 != null) {
-                    val snapshot = AppPreferences.read(ctx2).copy(earDetection = on)
-                    AppPreferences.save(ctx2, snapshot)
-                    AppPreferences.publish(ctx2, snapshot)
-                }
-                handleUIEvent(intent)
+                mContext?.let { AppPreferences.requestEarDetection(it, on) }
                 return
             }
             val sender = if (intent.action == HyperPodsAction.ACTION_GET_PODS_MAC)

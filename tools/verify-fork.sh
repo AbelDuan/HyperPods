@@ -26,6 +26,9 @@ check "命令码直传（01=关闭 02=降噪）" app/src/main/java/moe/dsh/hpb/B
 check "按钮码转命令码" app/src/main/java/moe/dsh/hpb/BridgeEntry.java "buttonToCommandCode"
 check "佩戴检测 hook" app/src/main/java/moe/dsh/hpb/BridgeEntry.java "hookWearDetection"
 check "air_wear_state 四位码" app/src/main/java/moe/dsh/hpb/BridgeEntry.java "air_wear_state"
+check "融合设备中心 ANC 走 provider handleCall" app/src/main/java/moe/dsh/hpb/BridgeEntry.java "AirRepository.handleCall"
+check "通知 headsetdata.provider/airpodsRepository" app/src/main/java/moe/dsh/hpb/BridgeEntry.java "headsetdata.provider"
+check "通知 /airpodsstate" app/src/main/java/moe/dsh/hpb/BridgeEntry.java "notifyAirpodsState"
 
 echo "== Hook 接入"
 check "HookEntry 调用 BridgeEntry" app/src/main/java/moe/chenxy/hyperpods/hook/HookEntry.kt "BridgeEntry.install"
@@ -34,7 +37,8 @@ check "manifest 声明悬浮窗权限" app/src/main/AndroidManifest.xml "SYSTEM_
 
 echo "== 佩戴检测同步"
 check "放行 settings 广播" app/src/main/java/moe/chenxy/hyperpods/pods/L2CAPController.kt "ACTION_EAR_DETECTION_SWITCH_CHANGED"
-check "广播后落盘 AppPreferences" app/src/main/java/moe/chenxy/hyperpods/pods/L2CAPController.kt "AppPreferences.save"
+check "系统佩戴检测请求 App provider 落盘" app/src/main/java/moe/chenxy/hyperpods/pods/L2CAPController.kt "requestEarDetection"
+check "provider 校验蓝牙 UID" app/src/main/java/moe/chenxy/hyperpods/utils/AppPreferencesProvider.kt "SET_EAR_DETECTION"
 check "publish 同时发蓝牙与本应用" app/src/main/java/moe/chenxy/hyperpods/utils/AppPreferences.kt "BuildConfig.APPLICATION_ID)"
 check "MainUI 注册设置广播" app/src/main/java/moe/chenxy/hyperpods/ui/MainUI.kt "ACTION_APP_SETTINGS_CHANGED"
 check "MainUI 刷新耳检测开关" app/src/main/java/moe/chenxy/hyperpods/ui/MainUI.kt "earDetectionEnable.value = it.earDetection"
